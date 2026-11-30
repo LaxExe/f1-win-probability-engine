@@ -1,4 +1,4 @@
-"""Walk-forward evaluation harness, scoring metrics, and calibration diagnostics.
+"""Walk-forward evaluation harness, scoring metrics, model comparison, and calibration plots.
 
 Why walk-forward instead of random train/test splits?
 Random splits let the model train on Race 10 of 2024 and predict Race 4 of 2024, leaking
@@ -17,8 +17,14 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from src.config import FIGURES_DIR, RACE_DRIVER_PATH
-from src.models import GridBaselineModel
+from src.config import FEATURES_PATH, FIGURES_DIR
+from src.features import CORE_FEATURE_COLS, FEATURE_GROUPS
+from src.models import (
+    ConditionalLogitWinModel,
+    GridBaselineModel,
+    LightGBMWinModel,
+    LogisticWinModel,
+)
 
 
 def compute_ece(y_true: np.ndarray, y_prob: np.ndarray, n_bins: int = 10) -> float:
@@ -29,10 +35,7 @@ def compute_ece(y_true: np.ndarray, y_prob: np.ndarray, n_bins: int = 10) -> flo
     if n == 0:
         return np.nan
     for lo, hi in zip(bins[:-1], bins[1:]):
-        if hi == 1.0:
-            mask = (y_prob >= lo) & (y_prob <= hi)
-        else:
-            mask = (y_prob >= lo) & (y_prob < hi)
+        mask = (y_prob >= lo) & (y_prob <= hi if hi == 1.0 else y_prob < hi)
         count = mask.sum()
         if count > 0:
             avg_conf = y_prob[mask].mean()
@@ -42,16 +45,7 @@ def compute_ece(y_true: np.ndarray, y_prob: np.ndarray, n_bins: int = 10) -> flo
 
 
 def evaluate_predictions(pred_df: pd.DataFrame, prob_col: str = "win_probability") -> dict[str, float]:
-    """Compute race-level win-probability metrics.
-
-    Metrics:
-    - winner_log_loss: Mean -log(p_winner) across races. Proper scoring rule for choosing
-      1 winner out of ~20 drivers. Lower is better (uniform 1/20 guessing = ln(20) ≈ 2.996).
-    - brier_score: Mean race-level multiclass Brier score sum_i (p_i - y_i)^2. Lower is better.
-    - top1_accuracy: Fraction of races where the highest-probability driver won.
-    - top3_accuracy: Fraction of races where the winner was among the top 3 probabilities.
-    - ece: Expected Calibration Error across all driver-race predictions.
-    """
+    """Compute race-level win-probability metrics."""
     eps = 1e-15
     winner_losses: list[float] = []
     race_briers: list[float] = []
@@ -88,12 +82,7 @@ def walk_forward_evaluate(
     test_seasons: list[int],
     min_train_season: int | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, float]]:
-    """Run expanding/windowed walk-forward evaluation across test_seasons.
-
-    For each test season Y:
-      train = df[season < Y] (and >= min_train_season if provided)
-      test  = df[season == Y]
-    """
+    """Run expanding/windowed walk-forward evaluation across test_seasons."""
     all_preds: list[pd.DataFrame] = []
     season_rows: list[dict[str, Any]] = []
 
@@ -122,10 +111,94 @@ def walk_forward_evaluate(
     return pred_df, per_season_df, aggregate
 
 
+def run_model_comparison(
+    df: pd.DataFrame,
+    test_seasons: list[int],
+    feature_cols: list[str] | None = None,
+    min_train_season: int | None = None,
+) -> tuple[pd.DataFrame, dict[str, pd.DataFrame]]:
+    """Compare Grid Baseline, Logistic Regression, Conditional Logit, and LightGBM."""
+    cols = list(feature_cols) if feature_cols is not None else list(CORE_FEATURE_COLS)
+    factories: dict[str, Callable[[], Any]] = {
+        "Grid Baseline": lambda: GridBaselineModel(),
+        "Logistic Regression": lambda: LogisticWinModel(feature_cols=cols),
+        "Conditional Logit (Softmax)": lambda: ConditionalLogitWinModel(feature_cols=cols),
+        "LightGBM": lambda: LightGBMWinModel(feature_cols=cols),
+    }
+
+    rows: list[dict[str, Any]] = []
+    preds_map: dict[str, pd.DataFrame] = {}
+
+    for name, factory in factories.items():
+        pred_df, _, agg = walk_forward_evaluate(
+            df, factory, test_seasons=test_seasons, min_train_season=min_train_season
+        )
+        preds_map[name] = pred_df
+        rows.append({"model": name, **agg})
+
+    return pd.DataFrame(rows), preds_map
+
+
+def run_feature_ablation(
+    df: pd.DataFrame,
+    test_seasons: list[int],
+    groups: dict[str, list[str]] | None = None,
+    min_train_season: int | None = None,
+) -> pd.DataFrame:
+    """Leave-one-group-out ablation study using ConditionalLogitWinModel.
+
+    Positive `delta_log_loss` when removing a group means that group HELPS (removing it
+    makes log loss worse). Negative delta means removing it improved or did not hurt log loss.
+    """
+    grp_map = groups if groups is not None else FEATURE_GROUPS
+    all_cols = [c for cols in grp_map.values() for c in cols if c in df.columns]
+
+    _, _, full_agg = walk_forward_evaluate(
+        df,
+        lambda: ConditionalLogitWinModel(feature_cols=all_cols),
+        test_seasons=test_seasons,
+        min_train_season=min_train_season,
+    )
+    base_ll = full_agg["winner_log_loss"]
+
+    rows = [
+        {
+            "removed_group": "NONE (Full Model)",
+            "n_features": len(all_cols),
+            "winner_log_loss": base_ll,
+            "delta_log_loss": 0.0,
+            "brier_score": full_agg["brier_score"],
+            "top1_accuracy": full_agg["top1_accuracy"],
+        }
+    ]
+
+    for g_name, g_cols in grp_map.items():
+        kept = [c for c in all_cols if c not in g_cols]
+        if not kept:
+            continue
+        _, _, agg = walk_forward_evaluate(
+            df,
+            lambda cols=kept: ConditionalLogitWinModel(feature_cols=cols),
+            test_seasons=test_seasons,
+            min_train_season=min_train_season,
+        )
+        rows.append(
+            {
+                "removed_group": f"- {g_name}",
+                "n_features": len(kept),
+                "winner_log_loss": agg["winner_log_loss"],
+                "delta_log_loss": agg["winner_log_loss"] - base_ll,
+                "brier_score": agg["brier_score"],
+                "top1_accuracy": agg["top1_accuracy"],
+            }
+        )
+
+    return pd.DataFrame(rows).sort_values("delta_log_loss", ascending=False).reset_index(drop=True)
+
+
 def plot_calibration_curve(
     preds_by_model: dict[str, pd.DataFrame],
     save_path: Path | None = None,
-    n_bins: int = 8,
     prob_col: str = "win_probability",
 ) -> Path:
     """Plot reliability diagram comparing predicted probabilities vs observed win rates."""
@@ -140,7 +213,6 @@ def plot_calibration_curve(
     )
     ax1.plot([0, 1], [0, 1], "k--", alpha=0.6, label="Perfect calibration")
 
-    # Use quantile-ish or focused edges since most F1 probabilities sit in [0, 0.7]
     edges = np.array([0.0, 0.02, 0.05, 0.10, 0.20, 0.35, 0.50, 0.70, 1.0])
 
     for name, pdf in preds_by_model.items():
@@ -153,7 +225,7 @@ def plot_calibration_curve(
                 xs.append(y_prob[mask].mean())
                 ys.append(y_true[mask].mean())
         ax1.plot(xs, ys, marker="o", linewidth=2, label=name)
-        ax2.hist(y_prob, bins=25, range=(0, 1), alpha=0.35, label=name)
+        ax2.hist(y_prob, bins=25, range=(0, 1), alpha=0.30, label=name)
 
     ax1.set_ylabel("Observed win frequency")
     ax1.set_title("F1 Win-Probability Calibration (Walk-Forward Held-Out Seasons)")
@@ -171,13 +243,23 @@ def plot_calibration_curve(
 
 
 if __name__ == "__main__":
-    df = pd.read_parquet(RACE_DRIVER_PATH)
+    df = pd.read_parquet(FEATURES_PATH)
     test_seasons = [2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026]
-    pred_df, per_season, agg = walk_forward_evaluate(
-        df, lambda: GridBaselineModel(), test_seasons=test_seasons
-    )
-    print("=== Grid Baseline Walk-Forward (2019-2026) ===")
-    print(per_season[["season", "n_races", "winner_log_loss", "brier_score", "top1_accuracy", "top3_accuracy"]].to_string(index=False))
-    print("\nAggregate:", agg)
-    plot_path = plot_calibration_curve({"Grid Baseline": pred_df}, FIGURES_DIR / "baseline_calibration.png")
-    print(f"Saved calibration plot to {plot_path}")
+    comp_df, preds_map = run_model_comparison(df, test_seasons=test_seasons)
+    print("=== Walk-Forward Model Comparison (2019-2026) ===")
+    print(comp_df.to_string(index=False))
+
+    print("\n=== Top Feature Importances (Conditional Logit weights on full data) ===")
+    cl = ConditionalLogitWinModel().fit(df)
+    print(cl.feature_importance().head(12).to_string())
+
+    print("\n=== Top Feature Importances (LightGBM gain on full data) ===")
+    lgbm = LightGBMWinModel().fit(df)
+    print(lgbm.feature_importance().head(12).to_string())
+
+    print("\n=== Leave-One-Group-Out Ablation (2019-2026) ===")
+    ablation = run_feature_ablation(df, test_seasons=test_seasons)
+    print(ablation.to_string(index=False))
+
+    plot_path = plot_calibration_curve(preds_map, FIGURES_DIR / "models_calibration.png")
+    print(f"\nSaved model calibration plot to {plot_path}")

@@ -6,9 +6,15 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.config import PROBABILITY_FLOOR, RACE_DRIVER_PATH
+from src.config import FEATURES_PATH, PROBABILITY_FLOOR, RACE_DRIVER_PATH
 from src.evaluate import walk_forward_evaluate
-from src.models import GridBaselineModel, normalize_race_probabilities
+from src.models import (
+    ConditionalLogitWinModel,
+    GridBaselineModel,
+    LightGBMWinModel,
+    LogisticWinModel,
+    normalize_race_probabilities,
+)
 
 
 def test_normalize_race_probabilities_sums_to_one() -> None:
@@ -39,5 +45,24 @@ def test_baseline_walk_forward_probabilities_valid() -> None:
     assert agg["n_races"] > 50
     assert (pred_df["win_probability"] >= 0.0).all()
     assert (pred_df["win_probability"] <= 1.0).all()
+    sums = pred_df.groupby(["season", "round"])["win_probability"].sum()
+    assert np.allclose(sums.values, 1.0, atol=1e-6)
+
+
+@pytest.mark.parametrize(
+    "model_cls",
+    [LogisticWinModel, ConditionalLogitWinModel, LightGBMWinModel],
+)
+def test_ml_models_produce_valid_race_probabilities(model_cls) -> None:
+    if not FEATURES_PATH.exists():
+        pytest.skip("race_driver_features.parquet not available")
+    df = pd.read_parquet(FEATURES_PATH)
+    pred_df, _, agg = walk_forward_evaluate(
+        df, lambda: model_cls(), test_seasons=[2024, 2025]
+    )
+    assert agg["n_races"] >= 40
+    assert (pred_df["win_probability"] >= 0.0).all()
+    assert (pred_df["win_probability"] <= 1.0).all()
+    assert np.isfinite(pred_df["win_probability"]).all()
     sums = pred_df.groupby(["season", "round"])["win_probability"].sum()
     assert np.allclose(sums.values, 1.0, atol=1e-6)
