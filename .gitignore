@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# Data caches & large raw files
+data/raw/
+data/processed/
+*.parquet
+*.feather
+
+# Keep predictions log tracked if desired, or ignore local scratch
+# !data/predictions_log.csv
+
+# Jupyter
+.ipynb_checkpoints/
+
+# OS & Editors
+.DS_Store
+.vscode/
+.idea/
+*.swp
