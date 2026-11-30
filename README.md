@@ -1,197 +1,140 @@
 # F1 Win-Probability Engine
 
-A leak-free, walk-forward Formula 1 win-probability engine that estimates **Saturday-evening** (post-qualifying, pre-race) win probabilities for every driver on the grid, summing to **100%**, with an optional, capped, traceable RSS news-adjustment layer.
+Built using Python, scikit-learn, LightGBM, Jolpica-F1, Open-Meteo, and OpenF1.
 
----
+A Saturday-evening Formula 1 win-probability engine I built to learn how to model rare competitive events honestly without data leakage. Given a Grand Prix and a prediction date (after qualifying, before the race), it outputs calibrated win probabilities for every driver on the grid summing to 100%, with an optional capped RSS news layer.
 
-## Architecture & Mental Model
+I wanted to get three things right: zero temporal leakage (no peeking at future races or race-day outcomes), proper probabilistic scoring (walk-forward log loss and calibration instead of just picking a winner), and an honest post-model news layer that cannot overwhelm the data.
 
-Each Formula 1 Grand Prix is a single competition among ~20 drivers with **exactly one winner**. Rather than treating drivers as independent yes/no events, the engine scores every driver using only information available on Saturday evening, calibrates probabilities on held-out validation seasons, and normalizes within each race so probabilities sum to `1.0`:
+Interactive simulator & walkthrough: https://laxexe.github.io/f1-win-probability-engine/  
+Latest release & downloads: https://github.com/LaxExe/f1-win-probability-engine/releases/latest
 
-```
-Jolpica-F1 API ──┐
-Open-Meteo ──────┼──► raw disk cache ──► race_driver table ──► 46 leak-free features ──► Ensemble (LogReg + Calibrated LightGBM)
-OpenF1 (FP2/FP3) ┘     (data/raw/)        (5,589 rows,           (strictly < race_date)         │
-                                           274 races)                                           ▼
-                                                                                     Race-normalized model probabilities
-                                                                                                │
-RSS Feeds (4) ───────► timestamp filter & dedupe ──► structured signals ──► capped log-odds nudge (±0.10) ──► Final Win % (sums to 100%)
-```
+## Download & run it
 
----
+You need Python 3.10+ (macOS users also need `brew install libomp` for LightGBM).
 
-## Data Sources (100% Free, No API Keys Required)
+### Option 1: Install from the latest GitHub Release
 
-| Need | Source | Coverage | Notes |
-|---|---|---|---|
-| Race results, qualifying, schedules, circuits | **Jolpica-F1 API** (`api.jolpi.ca/ergast/f1`) | 2014–2026 (274 races) | Throttled (~2.5 req/s), paginated (`limit=100`), `Retry-After` backoff on HTTP 429, cached to disk. |
-| Weekend weather & forecasts | **Open-Meteo** (Archive, Historical Forecast, Live Forecast) | 2014–2026 (274 races) | Uses Saturday (qualifying-day) weather + Historical Forecast rain probability (2022+) for backtests; live Sunday forecast for upcoming races. |
-| Free Practice pace (FP2/FP3) | **OpenF1 API** (`api.openf1.org/v1`) | 2023–2026 (85 races, 1,737 rows) | Keyless primary source (FastF1 3.10+ now prompts for F1 account credentials). |
-| Pre-race news & paddock signals | **Public RSS Feeds** (BBC Sport F1, Autosport, Motorsport.com, RaceFans) | Live / upcoming races only | Parsed with `feedparser`, strictly filtered to `published_at <= prediction_time`, deduplicated, cached to `data/raw/news/`. |
-
----
-
-## Quick Start
-
-### 1. Environment Setup
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
+pip install https://github.com/LaxExe/f1-win-probability-engine/releases/download/v1.0.0/f1_win_probability_engine-1.0.0-py3-none-any.whl
+```
+
+### Option 2: Clone and run from source
+
+```bash
+git clone https://github.com/LaxExe/f1-win-probability-engine.git
+cd f1-win-probability-engine
+python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 ```
-*(macOS users: LightGBM requires OpenMP — install once via `brew install libomp`.)*
 
-### 2. Collect Data & Build Features
-Every downloader caches raw responses to `data/raw/` and never re-downloads cached data:
-```bash
-python -m src.collect_jolpica              # 2014-2026 results, qualifying, schedules, circuits
-python -m src.build_table                  # Build data/processed/race_driver.parquet
-python -m src.collect_weather              # Open-Meteo weather across all 274 races
-python -m src.collect_fastf1 --seasons 2023 2024 2025 2026  # OpenF1 practice pace
-python -m src.features                     # Build 46 leak-free features + Elo ratings
-```
+Fetch and cache the free datasets (no API keys required), then run a prediction:
 
-### 3. Predict a Race (CLI & Python API)
 ```bash
-# Past race backtest (news layer automatically disabled for historical races)
+python -m src.collect_jolpica              # 2014–2026 results, qualifying, schedules, circuits
+python -m src.build_table                  # build data/processed/race_driver.parquet (274 races)
+python -m src.collect_weather              # Open-Meteo weekend weather across all 274 races
+python -m src.collect_fastf1 --seasons 2023 2024 2025 2026
+python -m src.features                     # build 46 leak-free features + pairwise Elo
+
+# Backtest a past race (news layer off by default for historical races)
 python -m src.predict --race "Monaco Grand Prix" --date 2025-05-24 --no-news
 
-# Live Saturday-evening prediction (after qualifying is published)
+# Live Saturday-evening prediction (fails loudly if qualifying hasn't happened yet)
 python -m src.predict --race "Abu Dhabi Grand Prix" --date 2026-12-05 --log
 ```
 
-Python API:
-```python
-from src.predict import predict
+Tests: `pytest -v` (20 tests covering table integrity, leakage invariance, probability validity, news caps, and the CLI).
 
-probs = predict("Monaco Grand Prix", "2025-05-24", use_news=False)
-print(probs.head(5))
-```
+## Problems and how they were addressed
 
-Sample output (`2025 Monaco Grand Prix`, actual winner: **Lando Norris** from P1):
-```
-=== F1 Win Probabilities: Monaco Grand Prix (as of 2025-05-24, mode=backtest) ===
-         driver   constructor  grid model_pct news_adj win_pct
-   Lando Norris       McLaren     1    46.06%   +0.00%  46.06%
-  Oscar Piastri       McLaren     3    17.20%   +0.00%  17.20%
- Max Verstappen      Red Bull     4    16.88%   +0.00%  16.88%
-Charles Leclerc       Ferrari     2    14.32%   +0.00%  14.32%
- Lewis Hamilton       Ferrari     7     2.12%   +0.00%   2.12%
-```
+| Problem | What happens | How it was addressed |
+|---|---|---|
+| **Temporal leakage** | Random train/test splits let the model train on Race 15 of 2024 and predict Race 4, leaking which car is dominant that year. | **Strict walk-forward validation** (train on seasons `< Y`, test on `Y`) plus an automated leakage test that mutates all outcomes on or after `race_date` and asserts bit-for-bit identical features across all 44 core+weather features. |
+| **Independent binary probabilities** | Predicting `P(win)` per driver independently makes race totals sum to 40% or 180%, and ignores who else is on the grid. | **Race-level normalization & conditional logit.** Every model outputs relative scores floored at `1e-4` and normalized within each race so the field sums to exactly `1.0`. |
+| **Regulation resets (2022, 2026)** | A team dominant under old rules looks artificially strong at the start of a new regulation era. | **Pairwise Elo with reset regression.** Ratings revert 15% toward 1500 between normal seasons and 45% on major regulation resets (2022, 2026), letting in-season form take over quickly. |
+| **Small sample overfitting** | 13 seasons is 5,589 rows, but only 274 races (274 winner events). Deep trees and isotonic calibration overfit badly. | **Shallow regularized LightGBM** (`max_depth=3`, `num_leaves=7`, validation-season early stopping), **1-parameter temperature scaling** on held-out seasons, and a **LogReg + Calibrated LightGBM ensemble**. |
+| **Untestable news & double counting** | There is no clean archive of Saturday-evening F1 news for 2014–2025, and grid penalties in news can be counted twice if already reflected in `grid`. | **Post-model capped RSS layer.** Kept outside the trained model, capped strictly at `±0.10` log-odds (~±10% relative probability), skips penalties already reflected in `grid > quali_pos`, and logs live runs to `data/predictions_log.csv` for forward testing. |
 
-If qualifying has not happened yet (e.g., running `--race "Abu Dhabi Grand Prix" --date 2026-12-05` before Saturday qualifying), `predict()` fails loudly with `QualifyingNotAvailableError`.
+## How the pipeline works
 
----
+1. **Collect & cache.** Pulls 2014–2026 race results, qualifying, schedules, and circuit coordinates from Jolpica-F1 (throttled with `Retry-After` backoff), weekend weather from Open-Meteo (Saturday archive + 2022+ historical forecasts + live forecasts), and 2023–2026 practice pace from keyless OpenF1 (since FastF1 3.10+ now prompts for F1 account credentials). Everything is cached to `data/raw/`.
+2. **Build `race_driver`.** Merges results and qualifying into one row per `(season, round, driver_id)` (5,589 rows across 274 races). Remaps pit-lane starts (`grid == 0`) to `max_grid + 1` so 0 is never treated as better than pole.
+3. **Engineer 46 leak-free features.** Grid/qualifying pace & gap to pole, teammate delta, exponentially recency-weighted 3/5-race driver and constructor form, mechanical DNF rate, pre-race standings, circuit history, race-by-race pairwise Elo, Saturday weather & historical wet-weather skill, and OpenF1 practice gap.
+4. **Train, calibrate, ensemble.** Blends L2 Logistic Regression (44 core+weather features, already calibrated at 0.0064 ECE) with temperature-calibrated LightGBM (46 features, handling pre-2023 missing practice pace natively via `NaN` splits).
+5. **Apply capped RSS news (live only).** Fetches BBC Sport F1, Autosport, Motorsport.com, and RaceFans via `feedparser`, filters strictly to `published_at <= prediction_time`, extracts structured signals, caps total nudge at `±0.10`, and renormalizes to 100%.
 
-## Walk-Forward Evaluation Results (2019–2026, 174 Held-Out Races)
+## Walk-forward results (2019–2026, 174 held-out races)
 
-All models are evaluated using **strict walk-forward validation**: for each test season `Y`, the model trains exclusively on seasons `< Y` (never peeking at the same season's other races). Primary metric is **Winner Log Loss** (mean $-\ln p_{\text{winner}}$ across races; uniform 1/20 guessing = `2.9957`; lower is better).
+Primary metric is **winner log loss** (mean $-\ln p_{\text{winner}}$ across races; uniform 1/20 guessing = `2.9957`; lower is better).
 
 | Model | Test Races | Winner Log Loss ↓ | Brier Score ↓ | Top-1 Acc ↑ | Top-3 Acc ↑ | ECE ↓ |
 |---|---:|---:|---:|---:|---:|---:|
 | Grid Baseline (lookup table) | 174 | 1.5385 | 0.6427 | 54.6% | 87.4% | 0.0044 |
-| Logistic Regression (raw, 44 feat) | 174 | 1.2027 | 0.5829 | 54.0% | 93.1% | 0.0064 |
-| Logistic Regression (temp-calibrated) | 174 | 1.2272 | 0.5871 | 54.0% | 93.1% | 0.0069 |
-| Conditional Logit / Softmax (raw) | 174 | 1.2053 | 0.5797 | 54.6% | 90.8% | 0.0078 |
-| LightGBM (raw, 46 feat) | 174 | 1.1991 | 0.5689 | 54.6% | 93.7% | 0.0115 |
-| LightGBM (temp-calibrated) | 174 | 1.2012 | 0.5695 | 54.6% | 93.7% | 0.0107 |
+| Logistic Regression (44 feat) | 174 | 1.2027 | 0.5829 | 54.0% | 93.1% | 0.0064 |
+| Conditional Logit / Softmax (44 feat) | 174 | 1.2053 | 0.5797 | 54.6% | 90.8% | 0.0078 |
+| LightGBM (calibrated, 46 feat) | 174 | 1.2012 | 0.5695 | 54.6% | 93.7% | 0.0107 |
 | **Ensemble (LogReg + Calibrated LGBM)** | **174** | **1.1778** | **0.5681** | **55.7%** | **94.3%** | **0.0097** |
 
-### Calibration Reliability Diagram
-![Final Calibration Curve](reports/figures/final_calibration.png)
+![Calibration Reliability Diagram](reports/figures/final_calibration.png)
 
-### Feature Ablation & Training Window Evidence
+### Honest report: where it wins, where it doesn't
 
-1. **Weather & Wet-Weather Skill (+5 features, 2019–2026, 174 races):**
-   - Improved **every** model: Logistic Regression `1.2110 → 1.2027`, Conditional Logit `1.2237 → 1.2053`, LightGBM `1.2187 → 1.1919` (Brier `0.5835 → 0.5697`). **Kept.**
-2. **OpenF1 Practice Pace (+2 features, 2024–2026, 70 races):**
-   - Slightly hurt linear Logistic Regression (`1.2203 → 1.2238`) because pre-2023 missing values require median imputation.
-   - Improved LightGBM (`1.2082 → 1.1690` with Weather + Practice) thanks to native `NaN` splitting. **Kept for LightGBM only.**
-3. **Training Window (tested on 2024–2026, 70 races):**
-   - `2014+` (`1.208–1.220` LL) and `2018+` (`1.217–1.219` LL) strongly outperformed `2022+` (`1.309–1.402` LL) because restricting to 2–3 seasons leaves too few winner events (~44–68 races).
+- **Probability quality:** The ensemble beats the grid-position baseline in winner log loss in **all 8 held-out seasons (2019–2026)**, saving `-0.3608` nats overall and lifting Top-3 accuracy from `87.4%` to `94.3%`. Biggest gains happen when a dominant car starts off pole (2022, 2023, 2026).
+- **Tight multi-team seasons:** In closely matched years (2022, 2024, 2025), Top-1 accuracy is slightly below the pole-sitter baseline even while log loss and Top-3 accuracy improve — one safety car or Lap 1 crash swings a 22-race season by ±4.5%.
+- **Weather & practice ablation:** Open-Meteo weather + wet-weather skill improved all three models across 174 races (LightGBM `1.2187 → 1.1919`). OpenF1 practice pace helped LightGBM (`1.2082 → 1.1690` on 2024–2026) but slightly hurt linear Logistic Regression due to pre-2023 missingness, so it is kept for LightGBM only.
+- **Not a betting tool:** 174 test races carry wide error bars, and bookmaker markets incorporate live telemetry and long-run fuel-corrected tyre deg not available in free APIs.
 
----
+### Next steps
 
-## Capped Post-Model RSS News Layer
+1. **FP2 long-run stint pace & tyre degradation** from OpenF1 laps instead of single-lap best practice time.
+2. **Monte Carlo race simulation** incorporating circuit safety-car rates, pit-stop loss, and overtaking difficulty.
+3. **Forward-test tracking** comparing closing market odds and news-adjusted vs. pure-model log loss over 30+ live races in `data/predictions_log.csv`.
 
-News is intentionally kept **outside** the trained ML model because no leak-free historical archive of Saturday-evening F1 news exists for 2014–2025. Instead:
-- Collects articles from 4 public F1 RSS feeds published within the 3 days before `date` (strictly `published_at <= prediction_time`).
-- Extracts structured signals across 6 categories (`driver_health_or_replacement`, `penalty_or_grid_drop`, `reliability_concern`, `upgrade_package`, `weather_warning`, `strategy_or_pace_comment`).
-- **Prevents double counting:** skips `penalty_or_grid_drop` if the driver's `grid > quali_pos` (already reflected in the model) and skips `weather_warning` if `pre_race_rain_flag == 1`.
-- **Hard cap:** total log-odds nudge per driver is clipped to `±0.10` (~±10% relative probability), then renormalized to `100%`.
-- **Forward-test log:** live runs with `--log` record both `model_probability` and `win_probability` to `data/predictions_log.csv` so the news layer can be judged honestly on future races.
-- Disable anytime with `--no-news` (`use_news=False`).
+## Python API & CLI
 
----
+```python
+from src.predict import predict
 
-## Honest Report: Strengths, Limits & Next Steps
-
-### Season-by-Season Breakdown (Grid Baseline vs. Ensemble)
-
-| Season | Races | Baseline LL | Ensemble LL | Log-Loss Gain | Baseline Top-1 | Ensemble Top-1 | Ensemble Top-3 |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| 2019 | 21 | 1.3299 | **1.2573** | +0.0726 | 38.1% | **47.6%** | 95.2% |
-| 2020 | 17 | 1.6063 | **1.5326** | +0.0738 | 58.8% | 58.8% | 88.2% |
-| 2021 | 22 | 1.7555 | **1.3791** | +0.3765 | 50.0% | 50.0% | 90.9% |
-| 2022 | 22 | 1.8923 | **1.2323** | +0.6599 | **45.5%** | 31.8% | 95.5% |
-| 2023 | 22 | 1.5594 | **0.5810** | +0.9783 | 63.6% | **86.4%** | 100.0% |
-| 2024 | 24 | 1.7407 | **1.6569** | +0.0839 | **45.8%** | 41.7% | 87.5% |
-| 2025 | 24 | 1.0883 | **0.9362** | +0.1521 | **66.7%** | 58.3% | 100.0% |
-| 2026 | 22 | 1.3644 | **0.9093** | +0.4551 | 68.2% | **72.7%** | 95.5% |
-
-### Where It Beats the Baseline — and Where It Does Not
-- **Beats the baseline on probability quality in 8 out of 8 seasons** (overall `-0.3608` nats log loss and `-0.0746` Brier). Biggest wins occur when a dominant driver/car starts off pole (2022, 2023, 2026) and the grid-only baseline underestimates their comeback probability.
-- **Modest or negative Top-1 accuracy delta in tight multi-team seasons** (e.g., 2022, 2024, 2025): in closely matched seasons, picking the single #1 favorite is noisy (~42–58% Top-1) even when the full probability distribution is significantly better calibrated (94.3% Top-3 overall).
-- **Sample-size caveat:** 274 total races (174 held-out test races) is a small dataset. A single safety car or Lap 1 collision shifts a 22-race season's Top-1 accuracy by ±4.5% and log loss by ±0.05–0.15.
-- **Not a betting tool:** Bookmaker markets incorporate live telemetry, long-run fuel-corrected tyre deg, and private team info not present in public APIs.
-
-### 3 Ranked Next Steps
-1. **Long-run race pace & tyre degradation from FP2 stints:** Extract fuel-adjusted race-simulation stint pace (lap-to-lap deg slope on Medium/Hard compounds) from OpenF1 laps rather than only single-lap best practice time.
-2. **Monte Carlo race simulation (safety cars, pit strategy, Lap 1 incidents):** Combine driver pace distributions with circuit-specific safety-car rates and overtaking difficulty to simulate full race outcomes rather than predicting `won` directly.
-3. **Bookmaker odds benchmark & forward news evaluation:** Log closing Saturday market odds alongside `data/predictions_log.csv` to measure the gap to sharp markets and evaluate over 30+ live races whether the capped RSS news layer improves out-of-sample log loss.
-
----
-
-## Testing & Verification
-
-Run the full automated test suite (20 tests covering table integrity, bit-for-bit leakage invariance across 44 features, probability validity across all models, news cap/double-counting/temporal filtering, and CLI/API behavior):
-
-```bash
-pytest -v
+probs = predict("Monaco Grand Prix", "2025-05-24", use_news=False)
 ```
 
----
+Returns `driver`, `constructor`, `grid`, `model_probability`, `news_adjustment`, and `win_probability` (sorted descending, summing to `1.0`).
 
-## Repository Structure
+## Tests
+
+There are 20 tests across 5 files (`pytest -v`):
+
+- `test_table_integrity.py` checks schema, uniqueness, exactly 1 winner per race, grid size bounds, and positive grid positions.
+- `test_leakage.py` mutates all outcomes on or after a target race date (and truncates future races) and verifies bit-for-bit feature invariance across all 44 core+weather features.
+- `test_probabilities.py` checks finiteness, non-negativity, and exact sum-to-1 per race across all 5 models.
+- `test_news_layer.py` checks the `±0.10` cap, grid-penalty double-counting prevention, future-article exclusion, and exact `--no-news` parity.
+- `test_predict.py` verifies the backtest output contract and confirms upcoming races without qualifying raise `QualifyingNotAvailableError`.
+
+GitHub Actions runs `pytest -v` on every push and pull request.
+
+## Project layout
 
 ```
-f1-win-probability-engine/
-  .github/workflows/ci.yml   # GitHub Actions pytest CI
-  data/
-    raw/                     # Local disk caches (gitignored)
-    processed/               # Cleaned parquet tables (gitignored)
-  notebooks/
-    01_explore_2023.ipynb    # Executed Phase 1 exploratory notebook
-  reports/
-    model_comparison.csv     # Walk-forward evaluation summary (2019-2026)
-    figures/                 # Reliability diagrams / calibration plots
-  src/
-    config.py                # Paths, rate limits, Elo & news hyperparameters
-    collect_jolpica.py       # Throttled, caching Jolpica-F1 collector
-    collect_weather.py       # Open-Meteo archive, historical forecast & live forecast
-    collect_fastf1.py        # OpenF1 keyless practice-pace collector
-    collect_news.py          # 4-feed RSS collector with timestamp guard & dedupe
-    news_signals.py          # Signal extraction, double-count guard, ±0.10 cap & log
-    build_table.py           # Core race_driver table builder
-    ratings.py               # Race-by-race pairwise driver & constructor Elo
-    features.py              # 46 leak-free pre-race features
-    models.py                # Baseline, LogReg, CondLogit, LightGBM, Calibration, Ensemble
-    evaluate.py              # Walk-forward harness, ablation, calibration plots
-    predict.py               # predict(race, date, use_news=True) + CLI
-  tests/
-    test_table_integrity.py  # Schema, uniqueness, 1 winner/race, positive grids
-    test_leakage.py          # Outcome mutation & cutoff truncation invariance
-    test_probabilities.py    # Non-negativity & sum-to-1 across all models
-    test_news_layer.py       # Cap, double-counting guard, future filter, --no-news
-    test_predict.py          # Backtest output contract & upcoming qualifying guard
+src/
+  config.py            paths, rate limits, Elo & news hyperparameters
+  collect_jolpica.py   throttled, caching Jolpica-F1 client
+  collect_weather.py   Open-Meteo archive, historical forecast & live forecast
+  collect_fastf1.py    OpenF1 keyless practice-pace collector
+  collect_news.py      4-feed RSS collector with timestamp guard & dedupe
+  news_signals.py      signal extraction, double-count guard, ±0.10 cap & log
+  build_table.py       merges results + qualifying into race_driver
+  ratings.py           race-by-race pairwise driver & constructor Elo
+  features.py          46 leak-free pre-race features
+  models.py            baseline, LogReg, CondLogit, LightGBM, calibration, ensemble
+  evaluate.py          walk-forward harness, ablation & calibration plots
+  predict.py           predict(race, date, use_news=True) + CLI
+tests/                 20 automated tests
+notebooks/             executed 2023 exploration notebook
+reports/               model_comparison.csv and calibration plots
+docs/                  GitHub Pages interactive simulator & walkthrough
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
