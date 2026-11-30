@@ -11,6 +11,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from src.collect_fastf1 import PRACTICE_TABLE_PATH
+from src.collect_weather import WEATHER_TABLE_PATH
 from src.config import (
     ELO_INITIAL_RATING,
     FEATURES_PATH,
@@ -86,6 +88,21 @@ FEATURE_GROUPS: dict[str, list[str]] = {
 }
 
 CORE_FEATURE_COLS: list[str] = [col for cols in FEATURE_GROUPS.values() for col in cols]
+
+WEATHER_FEATURE_COLS: list[str] = [
+    "pre_race_temp_c",
+    "pre_race_humidity_pct",
+    "pre_race_wind_kph",
+    "pre_race_rain_flag",
+    "driver_wet_skill_delta",
+]
+
+PRACTICE_FEATURE_COLS: list[str] = [
+    "practice_gap_to_fastest",
+    "practice_gap_pct",
+]
+
+ALL_FEATURE_COLS: list[str] = CORE_FEATURE_COLS + WEATHER_FEATURE_COLS + PRACTICE_FEATURE_COLS
 
 
 def is_mechanical_dnf(status: str | None) -> int:
@@ -294,6 +311,20 @@ def build_features_for_race(
         d_circ_starts = float(len(d_circ))
         c_circ_avg = float(c_circ["team_finish"].mean()) if not c_circ.empty else DEFAULT_AVG_FINISH
 
+        # Wet-weather skill: driver's historical over/under-performance (grid - finish_pos)
+        # strictly in PRIOR wet races vs their dry-race baseline (positive = stronger in wet)
+        if not d_hist.empty and "race_day_is_wet" in d_hist.columns:
+            wet_races = d_hist[d_hist["race_day_is_wet"] == 1.0]
+            dry_races = d_hist[d_hist["race_day_is_wet"] == 0.0]
+            if len(wet_races) >= 2 and len(dry_races) >= 2:
+                wet_gain = float((wet_races["grid"] - wet_races["finish_pos"]).mean())
+                dry_gain = float((dry_races["grid"] - dry_races["finish_pos"]).mean())
+                wet_skill = wet_gain - dry_gain
+            else:
+                wet_skill = 0.0
+        else:
+            wet_skill = 0.0
+
         feature_rows.append(
             {
                 "driver_avg_finish_3": d_avg_fin_3,
@@ -318,11 +349,17 @@ def build_features_for_race(
                 "driver_circuit_wins": d_circ_wins,
                 "driver_circuit_starts": d_circ_starts,
                 "constructor_circuit_avg_finish": c_circ_avg,
+                "driver_wet_skill_delta": wet_skill,
             }
         )
 
     feat_df = pd.DataFrame(feature_rows, index=out.index)
-    return pd.concat([out, feat_df], axis=1)
+    merged = pd.concat([out, feat_df], axis=1)
+    # Ensure optional weather & practice columns exist even if not merged upstream
+    for col in WEATHER_FEATURE_COLS + PRACTICE_FEATURE_COLS:
+        if col not in merged.columns:
+            merged[col] = np.nan
+    return merged
 
 
 def build_feature_table(
@@ -337,6 +374,38 @@ def build_feature_table(
     df["race_date"] = pd.to_datetime(df["race_date"])
     df["mech_dnf"] = df["status"].map(is_mechanical_dnf)
     df["any_dnf"] = df["status"].map(is_any_dnf)
+
+    # Merge cached pre-race weather (and prior race_day_is_wet tag) if available
+    if WEATHER_TABLE_PATH.exists():
+        wdf = pd.read_parquet(WEATHER_TABLE_PATH)
+        wcols = [
+            "season",
+            "round",
+            "pre_race_temp_c",
+            "pre_race_humidity_pct",
+            "pre_race_wind_kph",
+            "pre_race_rain_flag",
+            "forecast_rain_prob_pct",
+            "race_day_is_wet",
+        ]
+        keep_wcols = [c for c in wcols if c in wdf.columns and c not in df.columns or c in ("season", "round")]
+        if len(keep_wcols) > 2:
+            df = df.merge(wdf[keep_wcols], on=["season", "round"], how="left")
+
+    # Merge cached OpenF1/FastF1 practice pace if available
+    if PRACTICE_TABLE_PATH.exists():
+        pdf = pd.read_parquet(PRACTICE_TABLE_PATH)
+        pcols = ["season", "round", "driver_code", "practice_gap_to_fastest", "practice_gap_pct"]
+        keep_pcols = [c for c in pcols if c in pdf.columns and c not in df.columns or c in ("season", "round", "driver_code")]
+        if len(keep_pcols) > 3 and "driver_code" in df.columns:
+            df["driver_code_upper"] = df["driver_code"].astype(str).str.upper()
+            pdf = pdf.copy()
+            pdf["driver_code_upper"] = pdf["driver_code"].astype(str).str.upper()
+            df = df.merge(
+                pdf[["season", "round", "driver_code_upper", "practice_gap_to_fastest", "practice_gap_pct"]],
+                on=["season", "round", "driver_code_upper"],
+                how="left",
+            ).drop(columns=["driver_code_upper"])
 
     # Pre-compute leak-free Elo ratings once across the full timeline (O(R) instead of O(R^2))
     elo_df, _, _ = compute_elo_ratings(df)

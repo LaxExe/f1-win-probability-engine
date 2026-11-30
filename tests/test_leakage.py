@@ -15,7 +15,9 @@ import pandas as pd
 import pytest
 
 from src.config import RACE_DRIVER_PATH
-from src.features import CORE_FEATURE_COLS, build_feature_table
+from src.features import CORE_FEATURE_COLS, WEATHER_FEATURE_COLS, build_feature_table
+
+CHECKED_FEATURES = CORE_FEATURE_COLS + WEATHER_FEATURE_COLS
 
 
 @pytest.fixture(scope="module")
@@ -62,7 +64,7 @@ def test_no_future_or_same_race_outcome_leakage(sample_seasons_df: pd.DataFrame)
         .reset_index(drop=True)
     )
 
-    for col in CORE_FEATURE_COLS:
+    for col in CHECKED_FEATURES:
         np.testing.assert_allclose(
             orig_race[col].values,
             corr_race[col].values,
@@ -102,7 +104,7 @@ def test_truncating_future_races_produces_identical_features(sample_seasons_df: 
         .reset_index(drop=True)
     )
 
-    for col in CORE_FEATURE_COLS:
+    for col in CHECKED_FEATURES:
         np.testing.assert_allclose(
             orig_race[col].values,
             trunc_race[col].values,
