@@ -59,6 +59,7 @@ def predict(
     use_news: bool = True,
     return_details: bool = False,
     log_to_csv: bool = False,
+    allow_projected_grid: bool = False,
 ) -> pd.DataFrame | tuple[pd.DataFrame, dict[str, Any]]:
     """Predict Saturday-evening win probabilities for every driver on the grid.
 
@@ -137,14 +138,38 @@ def predict(
         client = JolpicaClient()
         q_pages = client.fetch_round_qualifying(season, round_num, force_refresh=True)
         q_df = parse_qualifying_pages(q_pages)
+        raw_hist = pd.read_parquet(RACE_DRIVER_PATH)
+        raw_hist["race_date"] = pd.to_datetime(raw_hist["race_date"])
+
         if q_df.empty:
-            raise QualifyingNotAvailableError(
-                f"Qualifying data for {season} Round {round_num} ({race_meta['race_name']}, "
-                f"race date {target_race_date.date()}) is not available yet on Jolpica-F1. "
-                "Run predict() on Saturday evening after qualifying finishes."
+            if not allow_projected_grid:
+                raise QualifyingNotAvailableError(
+                    f"Qualifying data for {season} Round {round_num} ({race_meta['race_name']}, "
+                    f"race date {target_race_date.date()}) is not available yet on Jolpica-F1. "
+                    "Run predict() on Saturday evening after qualifying finishes, or pass "
+                    "--projected-grid for a pre-qualifying forecast using today's form."
+                )
+            # Project grid from the latest completed round's lineup + 5-race average qualifying pace
+            season_hist = raw_hist[raw_hist["season"] == season]
+            latest_rnd = int(season_hist["round"].max())
+            q_df = season_hist[season_hist["round"] == latest_rnd][
+                ["driver_id", "driver_code", "driver_name", "constructor_id", "constructor_name"]
+            ].drop_duplicates(subset=["driver_id"]).copy()
+            avg_q = season_hist.groupby("driver_id")["quali_pos"].apply(lambda s: float(s.tail(5).mean())).to_dict()
+            q_df["proj_score"] = q_df["driver_id"].map(lambda d: avg_q.get(d, 15.0))
+            q_df = q_df.sort_values("proj_score").reset_index(drop=True)
+            q_df["season"] = season
+            q_df["round"] = round_num
+            q_df["quali_pos"] = np.arange(1, len(q_df) + 1, dtype=float)
+            q_df["gap_to_pole"] = np.round((q_df["quali_pos"] - 1.0) * 0.11, 3)
+            q_df["gap_to_pole_pct"] = np.round((q_df["gap_to_pole"] / 83.5) * 100.0, 3)
+            metadata["mode"] = "live_projected_grid"
+            metadata["notice"] = (
+                "Pre-qualifying forecast: using projected grid from recent 5-race qualifying form "
+                "+ today's Elo, Open-Meteo forecast, and live RSS news."
             )
 
-        # Build pre-race grid table from qualifying
+        # Build pre-race grid table from qualifying (or projected grid)
         q_df["race_name"] = race_meta["race_name"]
         q_df["race_date"] = target_race_date
         q_df["circuit_id"] = race_meta["circuit_id"]
@@ -167,8 +192,6 @@ def predict(
             q_df[k] = weather_row.get(k, np.nan)
 
         # Build leak-free features strictly from races dated before target_race_date
-        raw_hist = pd.read_parquet(RACE_DRIVER_PATH)
-        raw_hist["race_date"] = pd.to_datetime(raw_hist["race_date"])
         race_df = build_features_for_race(q_df, raw_hist)
 
         train_df = features_df[features_df["race_date"] < target_race_date].copy()
@@ -222,6 +245,11 @@ def main() -> None:
     parser.add_argument("--date", required=True, help="Prediction date YYYY-MM-DD (Saturday before race)")
     parser.add_argument("--no-news", action="store_true", help="Disable the post-model RSS news layer")
     parser.add_argument("--log", action="store_true", help="Log prediction to data/predictions_log.csv")
+    parser.add_argument(
+        "--projected-grid",
+        action="store_true",
+        help="Allow pre-qualifying forecast for an upcoming race using recent 5-race qualifying form",
+    )
     args = parser.parse_args()
 
     result, meta = predict(
@@ -230,6 +258,7 @@ def main() -> None:
         use_news=not args.no_news,
         return_details=True,
         log_to_csv=args.log,
+        allow_projected_grid=args.projected_grid,
     )
 
     print(f"\n=== F1 Win Probabilities: {args.race} (as of {args.date}, mode={meta['mode']}) ===")
