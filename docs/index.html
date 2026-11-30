@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>F1 Win-Probability Engine &mdash; Leak-Free Walk-Forward Race Forecasting</title>
-  <meta name="description" content="Saturday-evening Formula 1 win-probability engine built with Python, scikit-learn, LightGBM, pairwise Elo, Open-Meteo, OpenF1, and a capped RSS news layer.">
+  <title>F1 Win-Probability Engine</title>
+  <meta name="description" content="Saturday-evening Formula 1 win probabilities evaluated walk-forward across 174 races (2019–2026) with zero temporal leakage.">
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -21,12 +21,9 @@
       --ink-muted: #737373;
       --ink-disabled: #a8a8a8;
       --code-bg: #f5f5f5;
-      --accent: #171717;
-      --accent-soft: rgba(23, 23, 23, 0.08);
-      --green: #15803d;
-      --green-bg: rgba(21, 128, 61, 0.10);
-      --red: #b91c1c;
-      --red-bg: rgba(185, 28, 28, 0.10);
+      --f1-red: #e10600;
+      --ok: #15803d;
+      --ok-bg: rgba(21, 128, 61, 0.08);
       --font-sans: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
     }
@@ -42,16 +39,12 @@
       --ink-muted: #737373;
       --ink-disabled: #525252;
       --code-bg: #171717;
-      --accent: #ededed;
-      --accent-soft: rgba(237, 237, 237, 0.10);
-      --green: #4ade80;
-      --green-bg: rgba(74, 222, 128, 0.12);
-      --red: #f87171;
-      --red-bg: rgba(248, 113, 113, 0.12);
+      --f1-red: #ff2a24;
+      --ok: #4ade80;
+      --ok-bg: rgba(74, 222, 128, 0.10);
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
-
     html { scroll-behavior: smooth; }
 
     body {
@@ -66,7 +59,14 @@
 
     a { color: inherit; text-decoration: none; }
 
-    /* Minimal Sticky Top Navigation (matching Inline) */
+    /* Subtle 2px F1 racing-red top bar */
+    .top-stripe {
+      height: 2px;
+      background: var(--f1-red);
+      width: 100%;
+    }
+
+    /* Sticky Minimal Nav (Inline layout) */
     header {
       position: sticky;
       top: 0;
@@ -75,7 +75,6 @@
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--border);
-      transition: background-color 0.15s ease, border-color 0.15s ease;
     }
 
     [data-theme="dark"] header {
@@ -97,18 +96,16 @@
       align-items: center;
       gap: 8px;
       font-weight: 600;
-      font-size: 14px;
+      font-size: 14.5px;
       letter-spacing: -0.01em;
     }
 
-    .logo-mark {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      font-weight: 700;
-      padding: 2px 6px;
-      border-radius: 5px;
-      background: var(--ink);
-      color: var(--canvas);
+    .logo-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      background: var(--f1-red);
+      display: inline-block;
     }
 
     .nav-right {
@@ -140,240 +137,259 @@
     }
 
     .theme-btn:hover {
-      border-color: var(--border-hover);
       color: var(--ink);
+      border-color: var(--border-hover);
+      background-color: var(--surface);
     }
 
-    /* Main Editorial Column */
-    main {
+    .theme-btn svg {
+      width: 14px;
+      height: 14px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2;
+    }
+
+    /* Main Column */
+    .container {
       max-width: 720px;
       margin: 0 auto;
-      padding: 56px 20px 88px;
+      padding: 48px 20px 80px;
     }
 
-    section {
-      margin-bottom: 64px;
-    }
+    section { margin-bottom: 52px; }
 
-    .eyebrow {
+    .meta {
       font-family: var(--font-mono);
       font-size: 12px;
       color: var(--ink-muted);
-      margin-bottom: 12px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .pill {
-      display: inline-block;
-      font-family: var(--font-mono);
-      font-size: 11px;
-      padding: 2px 8px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--ink-secondary);
+      margin-bottom: 10px;
     }
 
     h1 {
       font-size: 30px;
-      font-weight: 600;
+      font-weight: 700;
       letter-spacing: -0.03em;
-      line-height: 1.2;
-      margin-bottom: 16px;
-    }
-
-    h2 {
-      font-size: 19px;
-      font-weight: 600;
-      letter-spacing: -0.02em;
+      line-height: 1.18;
       margin-bottom: 12px;
-      padding-top: 8px;
-    }
-
-    h3 {
-      font-size: 15px;
-      font-weight: 600;
-      margin-bottom: 6px;
     }
 
     .lead {
+      font-size: 15.5px;
+      line-height: 1.65;
       color: var(--ink-secondary);
-      font-size: 15px;
-      margin-bottom: 24px;
+      margin-bottom: 22px;
+    }
+
+    h2 {
+      font-size: 17px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      margin-bottom: 10px;
     }
 
     p {
       color: var(--ink-secondary);
-      margin-bottom: 14px;
+      margin-bottom: 12px;
     }
 
-    /* Action Buttons */
-    .cta-row {
+    .text-link {
+      color: var(--ink);
+      text-decoration: underline;
+      text-decoration-color: var(--border-hover);
+      text-underline-offset: 3px;
+    }
+
+    .text-link:hover { text-decoration-color: var(--ink); }
+
+    /* Inline-style action pills & terminal copy row */
+    .actions {
       display: flex;
       flex-wrap: wrap;
-      gap: 10px;
-      margin-bottom: 28px;
-    }
-
-    .btn {
-      display: inline-flex;
       align-items: center;
-      gap: 8px;
-      font-size: 13px;
-      font-weight: 500;
-      padding: 8px 14px;
-      border-radius: 7px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--ink);
-      cursor: pointer;
-      transition: all 0.15s ease;
+      gap: 10px;
+      margin-bottom: 16px;
     }
-
-    .btn:hover { border-color: var(--border-hover); }
 
     .btn-primary {
-      background: var(--ink);
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background-color: var(--ink);
       color: var(--canvas);
-      border-color: var(--ink);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 7px 16px;
+      border-radius: 9999px;
+      transition: opacity 0.15s ease;
     }
 
     .btn-primary:hover { opacity: 0.88; }
 
-    /* Stat Strip */
-    .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 10px;
-      margin-top: 8px;
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 7px 15px;
+      border-radius: 9999px;
+      transition: border-color 0.15s ease, background-color 0.15s ease;
     }
 
-    .stat-card {
-      background: var(--surface);
+    .btn-secondary:hover {
+      border-color: var(--border-hover);
+      background-color: var(--surface-subtle);
+    }
+
+    .cmd-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background-color: var(--surface);
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 12px 14px;
-    }
-
-    .stat-val {
+      padding: 8px 12px;
       font-family: var(--font-mono);
-      font-size: 18px;
-      font-weight: 600;
-      color: var(--ink);
-      line-height: 1.2;
-    }
-
-    .stat-label {
       font-size: 12px;
-      color: var(--ink-muted);
-      margin-top: 4px;
     }
 
-    /* Interactive Simulator Card */
-    .card {
+    .cmd-text {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      overflow-x: auto;
+      white-space: nowrap;
+      color: var(--ink);
+    }
+
+    .cmd-prompt {
+      color: var(--ink-disabled);
+      user-select: none;
+    }
+
+    .btn-copy {
+      background: none;
+      border: 1px solid var(--border);
+      color: var(--ink-secondary);
+      font-family: var(--font-sans);
+      font-size: 11px;
+      font-weight: 500;
+      padding: 3px 8px;
+      border-radius: 4px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .btn-copy:hover {
+      color: var(--ink);
+      border-color: var(--border-hover);
+      background-color: var(--surface-subtle);
+    }
+
+    /* Timing-Tower Race Simulator */
+    .tower {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 18px;
+      overflow: hidden;
     }
 
-    .sim-controls {
+    .tower-head {
       display: flex;
       flex-wrap: wrap;
-      gap: 10px;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 14px;
-      padding-bottom: 14px;
+      gap: 10px;
+      padding: 12px 14px;
       border-bottom: 1px solid var(--border);
+      background: var(--surface-subtle);
     }
 
     select {
       font-family: var(--font-sans);
       font-size: 13px;
-      padding: 7px 10px;
+      padding: 5px 9px;
       border-radius: 6px;
       border: 1px solid var(--border);
-      background: var(--surface-subtle);
+      background: var(--surface);
       color: var(--ink);
       outline: none;
       cursor: pointer;
     }
 
-    .segmented {
+    .mode-tabs {
       display: inline-flex;
-      background: var(--surface-subtle);
       border: 1px solid var(--border);
-      border-radius: 7px;
-      padding: 2px;
+      border-radius: 6px;
+      background: var(--surface);
+      overflow: hidden;
     }
 
-    .segmented button {
+    .mode-tabs button {
       font-family: var(--font-sans);
       font-size: 12px;
       font-weight: 500;
       padding: 5px 10px;
       border: none;
-      border-radius: 5px;
       background: transparent;
       color: var(--ink-secondary);
       cursor: pointer;
-      transition: all 0.15s ease;
     }
 
-    .segmented button.active {
-      background: var(--surface);
-      color: var(--ink);
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+    .mode-tabs button.active {
+      background: var(--ink);
+      color: var(--canvas);
     }
 
-    .race-meta {
+    .tower-sub {
       display: flex;
       flex-wrap: wrap;
       gap: 14px;
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--border);
       font-family: var(--font-mono);
-      font-size: 12px;
+      font-size: 11.5px;
       color: var(--ink-muted);
-      margin-bottom: 16px;
     }
 
-    /* Driver Probability Bars */
-    .driver-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
+    .tower-sub strong { color: var(--ink); font-weight: 600; }
+
+    .driver-list { padding: 6px 8px; }
 
     .driver-row {
       display: grid;
-      grid-template-columns: 32px 150px 1fr 62px 54px;
+      grid-template-columns: 30px 4px 160px 1fr 56px 46px;
       align-items: center;
       gap: 10px;
-      font-size: 13px;
       padding: 6px 8px;
       border-radius: 6px;
-      transition: background-color 0.12s ease;
+      font-size: 13px;
     }
 
-    .driver-row:hover { background: var(--surface-subtle); }
+    .driver-row.winner { background: var(--ok-bg); }
 
-    .driver-row.winner-row {
-      background: var(--green-bg);
-    }
-
-    .grid-badge {
+    .grid-pos {
       font-family: var(--font-mono);
-      font-size: 11px;
+      font-size: 11.5px;
       color: var(--ink-muted);
       text-align: center;
     }
 
-    .driver-info {
+    .team-tick {
+      width: 3px;
+      height: 18px;
+      border-radius: 2px;
+    }
+
+    .driver-meta {
       display: flex;
       flex-direction: column;
-      line-height: 1.25;
+      line-height: 1.2;
       overflow: hidden;
     }
 
@@ -385,13 +401,14 @@
       text-overflow: ellipsis;
     }
 
-    .driver-team {
+    .driver-sub {
+      font-family: var(--font-mono);
       font-size: 11px;
       color: var(--ink-muted);
     }
 
-    .bar-track {
-      height: 8px;
+    .bar-bg {
+      height: 6px;
       border-radius: 999px;
       background: var(--surface-subtle);
       overflow: hidden;
@@ -401,57 +418,51 @@
       height: 100%;
       border-radius: 999px;
       background: var(--ink);
-      transition: width 0.25s ease;
+      transition: width 0.2s ease;
     }
 
-    .driver-row.winner-row .bar-fill {
-      background: var(--green);
-    }
+    .driver-row.winner .bar-fill { background: var(--ok); }
 
-    .prob-val {
+    .prob {
       font-family: var(--font-mono);
       font-size: 12px;
       font-weight: 600;
       text-align: right;
     }
 
-    .outcome-tag {
+    .finish {
       font-family: var(--font-mono);
       font-size: 11px;
       text-align: right;
       color: var(--ink-muted);
     }
 
-    .outcome-tag.won {
-      color: var(--green);
-      font-weight: 600;
-    }
+    .finish.won { color: var(--ok); font-weight: 600; }
 
-    /* News Nudge Sandbox */
-    .news-box {
-      margin-top: 16px;
-      padding-top: 14px;
+    /* Quiet News Nudge Control */
+    .nudge-bar {
+      padding: 11px 14px;
       border-top: 1px solid var(--border);
-    }
-
-    .news-row {
+      background: var(--surface-subtle);
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       gap: 10px;
-      margin-top: 8px;
-      font-size: 13px;
+      font-size: 12.5px;
+      color: var(--ink-secondary);
     }
 
-    input[type="range"] {
-      accent-color: var(--ink);
+    .nudge-bar input[type="range"] {
+      accent-color: var(--f1-red);
+      width: 110px;
       cursor: pointer;
     }
 
-    .nudge-readout {
+    .nudge-val {
       font-family: var(--font-mono);
-      font-size: 12px;
-      color: var(--ink-secondary);
+      font-size: 11.5px;
+      color: var(--ink);
+      min-width: 110px;
     }
 
     /* Tables */
@@ -460,7 +471,7 @@
       border: 1px solid var(--border);
       border-radius: 8px;
       background: var(--surface);
-      margin: 14px 0 18px;
+      margin: 12px 0 18px;
     }
 
     table {
@@ -470,15 +481,15 @@
     }
 
     th, td {
-      padding: 9px 12px;
+      padding: 8px 12px;
       text-align: left;
       border-bottom: 1px solid var(--border);
     }
 
     th {
       font-weight: 500;
-      color: var(--ink-muted);
       font-size: 12px;
+      color: var(--ink-muted);
       background: var(--surface-subtle);
     }
 
@@ -490,25 +501,35 @@
       font-size: 12px;
     }
 
-    tr.highlight td {
+    tr.best td {
       font-weight: 600;
       color: var(--ink);
-      background: var(--accent-soft);
     }
 
-    /* Code blocks */
-    pre {
-      background: var(--code-bg);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 14px 16px;
-      overflow-x: auto;
-      font-family: var(--font-mono);
-      font-size: 12.5px;
-      line-height: 1.6;
-      color: var(--ink);
-      margin: 12px 0 16px;
+    /* Plain prose list (Ledger style) */
+    ul.notes {
+      list-style: none;
+      margin: 10px 0 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
     }
+
+    ul.notes li {
+      color: var(--ink-secondary);
+      padding-left: 14px;
+      position: relative;
+      font-size: 14.5px;
+    }
+
+    ul.notes li::before {
+      content: "–";
+      position: absolute;
+      left: 0;
+      color: var(--ink-muted);
+    }
+
+    ul.notes strong { color: var(--ink); font-weight: 600; }
 
     code {
       font-family: var(--font-mono);
@@ -516,181 +537,124 @@
       background: var(--code-bg);
       padding: 1px 5px;
       border-radius: 4px;
+      color: var(--ink);
     }
 
-    pre code { background: none; padding: 0; }
-
-    /* Calibration Image */
-    .figure-box {
+    .figure {
       background: #ffffff;
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 12px;
-      margin: 18px 0;
+      border-radius: 8px;
+      padding: 10px;
+      margin: 14px 0 18px;
     }
 
-    .figure-box img {
+    .figure img {
       width: 100%;
       height: auto;
       display: block;
-      border-radius: 6px;
     }
 
-    .caption {
+    .fig-cap {
       font-size: 12px;
       color: var(--ink-muted);
-      margin-top: 8px;
-    }
-
-    /* Pipeline List */
-    .step-list {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      margin-top: 12px;
-    }
-
-    .step-item {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 12px 14px;
-    }
-
-    .step-title {
-      font-size: 13.5px;
-      font-weight: 600;
-      color: var(--ink);
-      margin-bottom: 4px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .step-num {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--ink-muted);
-    }
-
-    .step-desc {
-      font-size: 13px;
-      color: var(--ink-secondary);
-      margin: 0;
+      margin-top: 6px;
     }
 
     footer {
       border-top: 1px solid var(--border);
-      padding-top: 24px;
+      padding-top: 20px;
       font-size: 13px;
       color: var(--ink-muted);
       display: flex;
       justify-content: space-between;
       flex-wrap: wrap;
-      gap: 10px;
+      gap: 8px;
     }
 
-    @media (max-width: 600px) {
-      .stats-grid { grid-template-columns: repeat(2, 1fr); }
-      .driver-row { grid-template-columns: 28px 115px 1fr 54px 44px; gap: 6px; }
-      .nav-link.hide-sm { display: none; }
+    @media (max-width: 560px) {
+      .driver-row { grid-template-columns: 26px 3px 120px 1fr 48px 38px; gap: 6px; }
+      .hide-sm { display: none; }
     }
   </style>
 </head>
 <body>
+  <div class="top-stripe"></div>
   <header>
     <div class="nav-inner">
       <a href="#" class="logo">
-        <span class="logo-mark">F1</span>
-        <span>Win-Probability Engine</span>
+        <span class="logo-dot"></span>
+        <span>F1 Win-Probability Engine</span>
       </a>
       <div class="nav-right">
-        <a href="#demo" class="nav-link">Simulator</a>
+        <a href="#timing" class="nav-link">Predictions</a>
         <a href="#results" class="nav-link">Results</a>
-        <a href="#architecture" class="nav-link hide-sm">Pipeline</a>
-        <a href="#download" class="nav-link">Download</a>
+        <a href="#how" class="nav-link hide-sm">How it works</a>
+        <a href="https://github.com/LaxExe/f1-win-probability-engine/releases/latest" target="_blank" rel="noopener" class="nav-link">v1.0.0</a>
         <a href="https://github.com/LaxExe/f1-win-probability-engine" target="_blank" rel="noopener" class="nav-link">GitHub</a>
-        <button class="theme-btn" id="themeToggle" aria-label="Toggle dark mode" title="Toggle theme">◐</button>
+        <button class="theme-btn" id="themeToggle" aria-label="Toggle theme" title="Toggle theme">
+          <svg id="iconSun" viewBox="0 0 24 24" style="display:none"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <svg id="iconMoon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
       </div>
     </div>
   </header>
 
-  <main>
-    <!-- Hero -->
+  <main class="container">
+    <!-- Intro (Ledger tone, Inline controls) -->
     <section>
-      <div class="eyebrow">
-        <span class="pill">v1.0.0</span>
-        <span>Python · scikit-learn · LightGBM · 2014–2026</span>
-      </div>
-      <h1>Leak-free Formula 1 win probabilities, computed Saturday evening.</h1>
+      <p class="meta">Python · scikit-learn · LightGBM · 2014–2026 (274 races)</p>
+      <h1>F1 win probabilities, without peeking at Sunday.</h1>
       <p class="lead">
-        Given a Grand Prix and a prediction date after qualifying, this engine outputs calibrated win probabilities for every driver on the grid summing to 100% — evaluated honestly across 174 walk-forward races from 2019 to 2026, with an optional capped RSS news layer.
+        A Saturday-evening race predictor I built to learn how to model rare competitive outcomes honestly. After qualifying ends, it outputs calibrated win probabilities for every driver on the grid summing to 100%, with an optional capped RSS news layer.
       </p>
-      <div class="cta-row">
-        <a href="#demo" class="btn btn-primary">Try Live Simulator</a>
-        <a href="https://github.com/LaxExe/f1-win-probability-engine/releases/latest" target="_blank" rel="noopener" class="btn">Download Release v1.0.0</a>
-        <a href="https://github.com/LaxExe/f1-win-probability-engine" target="_blank" rel="noopener" class="btn">View Source</a>
+
+      <div class="actions">
+        <a href="https://github.com/LaxExe/f1-win-probability-engine/releases/download/v1.0.0/f1_win_probability_engine-1.0.0-py3-none-any.whl" class="btn-primary">Download v1.0.0 (.whl)</a>
+        <a href="https://github.com/LaxExe/f1-win-probability-engine/releases/download/v1.0.0/f1_win_probability_engine-1.0.0.tar.gz" class="btn-secondary">Source (.tar.gz)</a>
+        <a href="https://github.com/LaxExe/f1-win-probability-engine" target="_blank" rel="noopener" class="btn-secondary">GitHub</a>
       </div>
 
-      <div class="stats-grid">
-        <div class="stat-card">
-          <div class="stat-val">1.1778</div>
-          <div class="stat-label">Winner log loss (-0.36 vs base)</div>
+      <div class="cmd-row">
+        <div class="cmd-text">
+          <span class="cmd-prompt">$</span>
+          <span id="installCmd">pip install https://github.com/LaxExe/f1-win-probability-engine/releases/download/v1.0.0/f1_win_probability_engine-1.0.0-py3-none-any.whl</span>
         </div>
-        <div class="stat-card">
-          <div class="stat-val">94.3%</div>
-          <div class="stat-label">Top-3 accuracy (174 races)</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-val">8 / 8</div>
-          <div class="stat-label">Seasons beating baseline</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-val">0.0097</div>
-          <div class="stat-label">Calibration error (ECE)</div>
-        </div>
+        <button class="btn-copy" id="copyBtn">Copy</button>
       </div>
     </section>
 
-    <!-- Live Interactive Simulator -->
-    <section id="demo">
-      <h2>Interactive Race Simulator</h2>
+    <!-- Timing Tower Simulator -->
+    <section id="timing">
+      <h2>Out-of-sample race predictions</h2>
       <p>
-        Explore strictly out-of-sample walk-forward predictions from the engine across 12 races (2023–2026). Toggle between the <strong>Ensemble</strong> and <strong>Grid Baseline</strong>, or test how the capped <code>±0.10</code> log-odds news nudge shifts probabilities while preserving the 100% field sum.
+        Walk-forward predictions from 12 held-out races (2023–2026). Each season was predicted using a model trained strictly on earlier seasons. You can also slide the news nudge below to see how the <code>±0.10</code> log-odds cap bounds live RSS adjustments.
       </p>
 
-      <div class="card">
-        <div class="sim-controls">
+      <div class="tower">
+        <div class="tower-head">
           <select id="raceSelect" aria-label="Select Grand Prix"></select>
-          <div class="segmented" role="group" aria-label="Model selector">
-            <button id="btnEnsemble" class="active">Ensemble (LogReg + LGBM)</button>
+          <div class="mode-tabs">
+            <button id="btnEnsemble" class="active">Ensemble</button>
             <button id="btnBaseline">Grid Baseline</button>
           </div>
         </div>
-
-        <div class="race-meta" id="raceMeta">Loading race data…</div>
+        <div class="tower-sub" id="raceMeta">Loading races…</div>
         <div class="driver-list" id="driverList"></div>
-
-        <div class="news-box">
-          <h3>Simulate Capped RSS News Nudge (±0.10 log-odds cap)</h3>
-          <p style="font-size: 12.5px; margin-bottom: 6px;">
-            News is kept outside the trained ML model and hard-capped at ±0.10 log-odds (~±10% relative probability) so rumours can never overwhelm qualifying and Elo data.
-          </p>
-          <div class="news-row">
-            <select id="nudgeDriverSelect" aria-label="Driver to nudge"></select>
-            <input type="range" id="nudgeSlider" min="-0.10" max="0.10" step="0.01" value="0.00">
-            <span class="nudge-readout" id="nudgeReadout">0.00 log-odds (0.0% rel)</span>
-            <button class="btn" id="resetNudge" style="padding: 4px 10px; font-size: 12px;">Reset</button>
-          </div>
+        <div class="nudge-bar">
+          <span>News nudge (±0.10 cap):</span>
+          <select id="nudgeDriver" aria-label="Driver to nudge"></select>
+          <input type="range" id="nudgeSlider" min="-0.10" max="0.10" step="0.01" value="0.00">
+          <span class="nudge-val" id="nudgeVal">0.00 (0.0% rel)</span>
+          <button class="btn-copy" id="nudgeReset">Reset</button>
         </div>
       </div>
     </section>
 
     <!-- Walk-Forward Results -->
     <section id="results">
-      <h2>Walk-Forward Results (2019–2026)</h2>
+      <h2>Walk-forward results (2019–2026, 174 races)</h2>
       <p>
-        Every number below is strictly out-of-sample: for each test season <code>Y</code>, models train only on seasons <code>&lt; Y</code>. Uniform 1/20 guessing has a winner log loss of <code>2.9957</code>; lower is better.
+        Scored with race-level winner log loss (mean <code>-ln p_winner</code>; uniform 1/20 guessing is <code>2.9957</code>; lower is better). The ensemble beats the grid-position baseline in all 8 held-out seasons.
       </p>
 
       <div class="table-wrap">
@@ -698,7 +662,6 @@
           <thead>
             <tr>
               <th>Model</th>
-              <th class="num">Races</th>
               <th class="num">Log Loss ↓</th>
               <th class="num">Brier ↓</th>
               <th class="num">Top-1 ↑</th>
@@ -706,217 +669,210 @@
               <th class="num">ECE ↓</th>
             </tr>
           </thead>
-          <tbody id="modelTableBody"></tbody>
+          <tbody id="modelTable"></tbody>
         </table>
       </div>
 
-      <div class="figure-box">
-        <img src="assets/final_calibration.png" alt="F1 Win-Probability Calibration Reliability Diagram">
-        <div class="caption">
-          Reliability diagram across 174 held-out walk-forward races (2019–2026). Temperature scaling smoothed LightGBM's confidence (ECE 0.0115 → 0.0107), while Logistic Regression was already calibrated out of the box (ECE 0.0064).
+      <div class="figure">
+        <img src="assets/final_calibration.png" alt="Calibration reliability diagram across 174 held-out races">
+        <div class="fig-cap">
+          Predicted win probability vs. observed win rate across 174 held-out races. Temperature scaling improved LightGBM's ECE (0.0115 → 0.0107), while Logistic Regression was already calibrated (0.0064).
         </div>
       </div>
 
-      <h3>Season-by-Season Breakdown</h3>
-      <p>
-        The ensemble beats the grid-position baseline in winner log loss in all 8 held-out seasons, with the largest gains when a dominant car starts off pole (2022, 2023, 2026) and smaller margins in tight multi-team years (2019, 2020, 2024).
-      </p>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
               <th>Season</th>
               <th class="num">Races</th>
-              <th class="num">Base LL</th>
-              <th class="num">Ens LL</th>
+              <th class="num">Baseline LL</th>
+              <th class="num">Ensemble LL</th>
               <th class="num">Gain</th>
               <th class="num">Top-1</th>
               <th class="num">Top-3</th>
             </tr>
           </thead>
-          <tbody id="seasonTableBody"></tbody>
+          <tbody id="seasonTable"></tbody>
         </table>
       </div>
     </section>
 
-    <!-- Architecture -->
-    <section id="architecture">
-      <h2>How the Pipeline Works</h2>
+    <!-- How it works (concise Ledger style) -->
+    <section id="how">
+      <h2>How it works</h2>
+      <ul class="notes">
+        <li><strong>Free, cached data.</strong> 2014–2026 results and qualifying from Jolpica-F1, Saturday weather and forecasts from Open-Meteo, and 2023–2026 FP2/FP3 practice pace from keyless OpenF1 (FastF1 3.10+ now prompts for F1 account credentials).</li>
+        <li><strong>Zero leakage.</strong> Every feature for a race on <code>race_date</code> uses only races strictly before that date. Automated tests mutate all outcomes on or after a race date and assert bit-for-bit identical features across all 44 core+weather features.</li>
+        <li><strong>Pairwise Elo with reset regression.</strong> Driver and constructor ratings update after every race, regressing 15% toward 1500 between normal seasons and 45% on regulation resets (2022, 2026).</li>
+        <li><strong>Ensemble &amp; calibration.</strong> Blends L2 Logistic Regression (44 core+weather features) with temperature-calibrated LightGBM (46 features, handling pre-2023 missing practice pace natively), floored at <code>1e-4</code> and normalized per race.</li>
+        <li><strong>Capped RSS news layer.</strong> Kept outside the trained model since no leak-free historical news archive exists. Parses 4 public F1 RSS feeds, skips penalties already reflected in <code>grid &gt; quali_pos</code>, caps nudges at <code>±0.10</code> log-odds, and logs live runs to <code>data/predictions_log.csv</code>.</li>
+      </ul>
       <p>
-        Built around one hard rule: nothing dated on or after race day can ever enter a feature. An automated leakage test mutates every outcome on or after a target race date and verifies bit-for-bit invariance across all 44 core+weather features.
+        Honest limit: 174 test races is a small sample, and in tight multi-team years (2022, 2024, 2025) a single safety car swings Top-1 accuracy by ±4.5%. Full write-up, ablation tables, and CLI instructions are in the <a class="text-link" href="https://github.com/LaxExe/f1-win-probability-engine#readme" target="_blank" rel="noopener">README</a>.
       </p>
-
-      <div class="step-list">
-        <div class="step-item">
-          <div class="step-title"><span class="step-num">01</span> Free, Cached Data Collection</div>
-          <p class="step-desc">Pulls 2014–2026 results, qualifying, schedules, and coordinates from Jolpica-F1 (throttled with Retry-After backoff), weekend weather from Open-Meteo (Saturday archive + 2022+ historical forecasts + live forecasts), and 2023–2026 FP2/FP3 practice pace from keyless OpenF1.</p>
-        </div>
-        <div class="step-item">
-          <div class="step-title"><span class="step-num">02</span> 46 Leak-Free Pre-Race Features &amp; Pairwise Elo</div>
-          <p class="step-desc">Grid &amp; qualifying gap to pole, teammate delta, recency-weighted driver/constructor form, mechanical DNF rate, pre-race standings, circuit history, historical wet-weather skill, and race-by-race pairwise Elo with 45% mean reversion on regulation-reset years (2022, 2026).</p>
-        </div>
-        <div class="step-item">
-          <div class="step-title"><span class="step-num">03</span> Calibrated Ensemble &amp; Race Normalization</div>
-          <p class="step-desc">Combines L2 Logistic Regression (44 core+weather features) with validation-season temperature-calibrated LightGBM (46 features, handling pre-2023 missing practice data natively), floored at <code>1e-4</code> and normalized per race so the grid sums to 100%.</p>
-        </div>
-        <div class="step-item">
-          <div class="step-title"><span class="step-num">04</span> Capped, Traceable RSS News Layer (Live Only)</div>
-          <p class="step-desc">Fetches BBC Sport F1, Autosport, Motorsport.com, and RaceFans via <code>feedparser</code>, skips grid penalties already reflected in <code>grid &gt; quali_pos</code>, caps nudges at <code>±0.10</code> log-odds, and logs live runs to <code>data/predictions_log.csv</code> for forward testing.</p>
-        </div>
-      </div>
-    </section>
-
-    <!-- Download & CLI -->
-    <section id="download">
-      <h2>Download &amp; Run Locally</h2>
-      <p>
-        Install directly from the latest GitHub Release wheel or clone the repository. No API keys are required.
-      </p>
-
-      <div class="cta-row">
-        <a href="https://github.com/LaxExe/f1-win-probability-engine/releases/download/v1.0.0/f1_win_probability_engine-1.0.0-py3-none-any.whl" class="btn btn-primary">Download Wheel (.whl)</a>
-        <a href="https://github.com/LaxExe/f1-win-probability-engine/releases/download/v1.0.0/f1_win_probability_engine-1.0.0.tar.gz" class="btn">Download Source (.tar.gz)</a>
-        <a href="https://github.com/LaxExe/f1-win-probability-engine/releases" target="_blank" rel="noopener" class="btn">All Releases</a>
-      </div>
-
-      <pre><code># Install from GitHub Release v1.0.0
-pip install https://github.com/LaxExe/f1-win-probability-engine/releases/download/v1.0.0/f1_win_probability_engine-1.0.0-py3-none-any.whl
-
-# Or clone and run from source
-git clone https://github.com/LaxExe/f1-win-probability-engine.git
-cd f1-win-probability-engine
-python3 -m venv .venv &amp;&amp; source .venv/bin/activate
-pip install -r requirements.txt
-
-# Collect data, build features, and predict
-python -m src.collect_jolpica &amp;&amp; python -m src.build_table
-python -m src.collect_weather &amp;&amp; python -m src.features
-python -m src.predict --race "Monaco Grand Prix" --date 2025-05-24 --no-news</code></pre>
     </section>
 
     <footer>
-      <span>Built by Lakshman · MIT License · Not a betting tool</span>
-      <span><a href="https://github.com/LaxExe/f1-win-probability-engine" target="_blank" rel="noopener">github.com/LaxExe/f1-win-probability-engine</a></span>
+      <span>MIT License · Not a betting tool</span>
+      <span><a class="text-link" href="https://github.com/LaxExe/f1-win-probability-engine/releases" target="_blank" rel="noopener">Releases</a> · <a class="text-link" href="https://github.com/LaxExe/f1-win-probability-engine" target="_blank" rel="noopener">GitHub</a></span>
     </footer>
   </main>
 
   <script>
-    // Theme toggle matching Inline
+    // Theme toggle (sun/moon icons like Inline)
     const root = document.documentElement;
-    const savedTheme = localStorage.getItem('theme');
-    if (savedTheme) {
-      root.setAttribute('data-theme', savedTheme);
+    const iconSun = document.getElementById('iconSun');
+    const iconMoon = document.getElementById('iconMoon');
+
+    function syncThemeIcon() {
+      const dark = root.getAttribute('data-theme') === 'dark';
+      iconSun.style.display = dark ? 'block' : 'none';
+      iconMoon.style.display = dark ? 'none' : 'block';
+    }
+
+    const saved = localStorage.getItem('theme');
+    if (saved) {
+      root.setAttribute('data-theme', saved);
     } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
       root.setAttribute('data-theme', 'dark');
     }
+    syncThemeIcon();
+
     document.getElementById('themeToggle').addEventListener('click', () => {
       const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
       root.setAttribute('data-theme', next);
       localStorage.setItem('theme', next);
+      syncThemeIcon();
     });
 
-    // Simulator state
-    let siteData = null;
-    let selectedMode = 'ensemble'; // 'ensemble' | 'baseline'
-    let nudgeDriverId = null;
-    let nudgeValue = 0.0;
+    // Copy install command
+    document.getElementById('copyBtn').addEventListener('click', () => {
+      const txt = document.getElementById('installCmd').textContent;
+      navigator.clipboard.writeText(txt).then(() => {
+        const btn = document.getElementById('copyBtn');
+        btn.textContent = 'Copied';
+        setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+      });
+    });
 
-    function fmtPct(p) {
-      return (p * 100).toFixed(1) + '%';
+    // Authentic F1 constructor colors for the 3px timing-tower tick
+    function teamColor(name) {
+      const n = (name || '').toLowerCase();
+      if (n.includes('red bull')) return '#3671C6';
+      if (n.includes('mclaren')) return '#FF8000';
+      if (n.includes('ferrari')) return '#E8002D';
+      if (n.includes('mercedes')) return '#27F4D2';
+      if (n.includes('aston martin')) return '#229971';
+      if (n.includes('alpine')) return '#FF87BC';
+      if (n.includes('williams')) return '#64C4FF';
+      if (n.includes('haas')) return '#B6BABD';
+      if (n.includes('rb') || n.includes('alphatauri')) return '#6692FF';
+      if (n.includes('sauber') || n.includes('audi') || n.includes('alfa')) return '#52E252';
+      if (n.includes('cadillac')) return '#C9A227';
+      return '#737373';
     }
 
-    function renderSimulator() {
-      if (!siteData || !siteData.races.length) return;
-      const raceIdx = parseInt(document.getElementById('raceSelect').value, 10) || 0;
-      const race = siteData.races[raceIdx];
+    let siteData = null;
+    let mode = 'ensemble';
+    let nudgeDriverId = null;
+    let nudgeVal = 0.0;
 
-      // Populate driver nudge dropdown if race changed
-      const nudgeSel = document.getElementById('nudgeDriverSelect');
-      if (nudgeSel.dataset.raceId !== race.id) {
-        nudgeSel.innerHTML = race.drivers.map(d =>
-          `<option value="${d.driver_id}">${d.driver} (P${d.grid})</option>`
+    function renderRace() {
+      if (!siteData) return;
+      const idx = parseInt(document.getElementById('raceSelect').value, 10) || 0;
+      const race = siteData.races[idx];
+
+      const drvSel = document.getElementById('nudgeDriver');
+      if (drvSel.dataset.raceId !== race.id) {
+        drvSel.innerHTML = race.drivers.slice(0, 8).map(d =>
+          `<option value="${d.driver_id}">${d.driver}</option>`
         ).join('');
-        nudgeSel.dataset.raceId = race.id;
+        drvSel.dataset.raceId = race.id;
         nudgeDriverId = race.drivers[0].driver_id;
-        nudgeValue = 0.0;
+        nudgeVal = 0.0;
         document.getElementById('nudgeSlider').value = '0.00';
       }
 
-      const weatherStr = race.pre_race_temp_c !== null
-        ? `${race.pre_race_temp_c}°C · ${race.pre_race_rain_flag ? 'Rain risk' : 'Dry'}`
-        : 'Weather N/A';
+      const weather = race.pre_race_temp_c !== null
+        ? `${race.pre_race_temp_c}°C · ${race.pre_race_rain_flag ? 'Wet' : 'Dry'}`
+        : '';
 
       document.getElementById('raceMeta').innerHTML = `
         <span>${race.race_date}</span>
         <span>${race.circuit_name}</span>
-        <span>${weatherStr}</span>
-        <span>Actual winner: <strong>${race.winner} (P${race.winner_grid})</strong></span>
+        ${weather ? `<span>${weather}</span>` : ''}
+        <span>Winner: <strong>${race.winner} (P${race.winner_grid})</strong></span>
       `;
 
-      // Apply optional capped log-odds nudge & renormalize to 100%
-      const rawProbs = race.drivers.map(d => {
-        const base = selectedMode === 'ensemble' ? d.ensemble_prob : d.baseline_prob;
-        const nudge = (d.driver_id === nudgeDriverId) ? nudgeValue : 0.0;
-        return Math.max(1e-4, base * Math.exp(nudge));
+      const raw = race.drivers.map(d => {
+        const base = mode === 'ensemble' ? d.ensemble_prob : d.baseline_prob;
+        const n = d.driver_id === nudgeDriverId ? nudgeVal : 0.0;
+        return Math.max(1e-4, base * Math.exp(n));
       });
-      const sumP = rawProbs.reduce((a, b) => a + b, 0);
-      const rows = race.drivers.map((d, i) => ({
-        ...d,
-        display_prob: rawProbs[i] / sumP,
-      })).sort((a, b) => b.display_prob - a.display_prob);
+      const total = raw.reduce((a, b) => a + b, 0);
+      const rows = race.drivers.map((d, i) => ({ ...d, p: raw[i] / total }))
+        .sort((a, b) => b.p - a.p);
 
-      const maxP = Math.max(...rows.map(r => r.display_prob), 0.01);
+      const maxP = Math.max(...rows.map(r => r.p), 0.01);
 
       document.getElementById('driverList').innerHTML = rows.slice(0, 10).map(d => {
-        const barW = Math.max(2, (d.display_prob / maxP) * 100);
-        const outcome = d.won === 1 ? 'WON' : (d.finish_pos ? `P${d.finish_pos}` : 'DNF');
+        const w = Math.max(2, (d.p / maxP) * 100);
+        const fin = d.won === 1 ? 'P1' : (d.finish_pos ? `P${d.finish_pos}` : 'DNF');
         return `
-          <div class="driver-row ${d.won === 1 ? 'winner-row' : ''}">
-            <span class="grid-badge">P${d.grid}</span>
-            <div class="driver-info">
+          <div class="driver-row ${d.won === 1 ? 'winner' : ''}">
+            <span class="grid-pos">P${d.grid}</span>
+            <span class="team-tick" style="background:${teamColor(d.constructor)}"></span>
+            <div class="driver-meta">
               <span class="driver-name">${d.driver}</span>
-              <span class="driver-team">${d.constructor} · Elo ${d.driver_elo}</span>
+              <span class="driver-sub">${d.constructor} · Elo ${d.driver_elo}</span>
             </div>
-            <div class="bar-track">
-              <div class="bar-fill" style="width: ${barW.toFixed(1)}%"></div>
-            </div>
-            <span class="prob-val">${fmtPct(d.display_prob)}</span>
-            <span class="outcome-tag ${d.won === 1 ? 'won' : ''}">${outcome}</span>
+            <div class="bar-bg"><div class="bar-fill" style="width:${w.toFixed(1)}%"></div></div>
+            <span class="prob">${(d.p * 100).toFixed(1)}%</span>
+            <span class="finish ${d.won === 1 ? 'won' : ''}">${fin}</span>
           </div>
         `;
       }).join('');
 
-      const relPct = ((Math.exp(nudgeValue) - 1) * 100).toFixed(1);
-      const sign = nudgeValue >= 0 ? '+' : '';
-      document.getElementById('nudgeReadout').textContent =
-        `${sign}${nudgeValue.toFixed(2)} log-odds (${sign}${relPct}% rel)`;
+      const rel = ((Math.exp(nudgeVal) - 1) * 100).toFixed(1);
+      const sgn = nudgeVal >= 0 ? '+' : '';
+      document.getElementById('nudgeVal').textContent = `${sgn}${nudgeVal.toFixed(2)} (${sgn}${rel}% rel)`;
     }
 
     function renderTables() {
-      const mBody = document.getElementById('modelTableBody');
-      mBody.innerHTML = siteData.models.map(m => {
-        const isBest = m.model.startsWith('Ensemble');
-        return `
-          <tr class="${isBest ? 'highlight' : ''}">
-            <td>${m.model}</td>
-            <td class="num">${m.n_races}</td>
-            <td class="num">${m.winner_log_loss.toFixed(4)}</td>
-            <td class="num">${m.brier_score.toFixed(4)}</td>
-            <td class="num">${(m.top1_accuracy * 100).toFixed(1)}%</td>
-            <td class="num">${(m.top3_accuracy * 100).toFixed(1)}%</td>
-            <td class="num">${m.ece.toFixed(4)}</td>
-          </tr>
-        `;
-      }).join('');
+      const keepModels = [
+        'Grid Baseline',
+        'Logistic Regression (raw)',
+        'Conditional Logit (raw)',
+        'LightGBM (calibrated)',
+        'Ensemble (Calibrated LogReg + LGBM)'
+      ];
+      document.getElementById('modelTable').innerHTML = siteData.models
+        .filter(m => keepModels.includes(m.model))
+        .map(m => {
+          const best = m.model.startsWith('Ensemble');
+          const label = m.model
+            .replace(' (raw)', '')
+            .replace(' (Calibrated LogReg + LGBM)', ' (LogReg + Cal. LGBM)');
+          return `
+            <tr class="${best ? 'best' : ''}">
+              <td>${label}</td>
+              <td class="num">${m.winner_log_loss.toFixed(4)}</td>
+              <td class="num">${m.brier_score.toFixed(4)}</td>
+              <td class="num">${(m.top1_accuracy * 100).toFixed(1)}%</td>
+              <td class="num">${(m.top3_accuracy * 100).toFixed(1)}%</td>
+              <td class="num">${m.ece.toFixed(4)}</td>
+            </tr>
+          `;
+        }).join('');
 
-      const sBody = document.getElementById('seasonTableBody');
-      sBody.innerHTML = siteData.seasons.map(s => `
+      document.getElementById('seasonTable').innerHTML = siteData.seasons.map(s => `
         <tr>
-          <td><strong>${s.season}</strong></td>
+          <td>${s.season}</td>
           <td class="num">${s.n_races}</td>
           <td class="num">${s.baseline_ll.toFixed(4)}</td>
           <td class="num">${s.ensemble_ll.toFixed(4)}</td>
-          <td class="num" style="color: var(--green);">+${s.ll_gain.toFixed(4)}</td>
+          <td class="num" style="color: var(--ok);">+${s.ll_gain.toFixed(4)}</td>
           <td class="num">${(s.ensemble_top1 * 100).toFixed(1)}%</td>
           <td class="num">${(s.ensemble_top3 * 100).toFixed(1)}%</td>
         </tr>
@@ -927,42 +883,39 @@ python -m src.predict --race "Monaco Grand Prix" --date 2025-05-24 --no-news</co
       .then(r => r.json())
       .then(data => {
         siteData = data;
-        const raceSel = document.getElementById('raceSelect');
-        raceSel.innerHTML = data.races.map((r, idx) =>
-          `<option value="${idx}">${r.season} ${r.race_name}</option>`
+        const sel = document.getElementById('raceSelect');
+        sel.innerHTML = data.races.map((r, i) =>
+          `<option value="${i}">${r.season} ${r.race_name}</option>`
         ).join('');
-        renderSimulator();
+        renderRace();
         renderTables();
-      })
-      .catch(err => {
-        document.getElementById('raceMeta').textContent = 'Could not load race data: ' + err.message;
       });
 
-    document.getElementById('raceSelect').addEventListener('change', renderSimulator);
+    document.getElementById('raceSelect').addEventListener('change', renderRace);
     document.getElementById('btnEnsemble').addEventListener('click', () => {
-      selectedMode = 'ensemble';
+      mode = 'ensemble';
       document.getElementById('btnEnsemble').classList.add('active');
       document.getElementById('btnBaseline').classList.remove('active');
-      renderSimulator();
+      renderRace();
     });
     document.getElementById('btnBaseline').addEventListener('click', () => {
-      selectedMode = 'baseline';
+      mode = 'baseline';
       document.getElementById('btnBaseline').classList.add('active');
       document.getElementById('btnEnsemble').classList.remove('active');
-      renderSimulator();
+      renderRace();
     });
-    document.getElementById('nudgeDriverSelect').addEventListener('change', (e) => {
+    document.getElementById('nudgeDriver').addEventListener('change', (e) => {
       nudgeDriverId = e.target.value;
-      renderSimulator();
+      renderRace();
     });
     document.getElementById('nudgeSlider').addEventListener('input', (e) => {
-      nudgeValue = parseFloat(e.target.value);
-      renderSimulator();
+      nudgeVal = parseFloat(e.target.value);
+      renderRace();
     });
-    document.getElementById('resetNudge').addEventListener('click', () => {
-      nudgeValue = 0.0;
+    document.getElementById('nudgeReset').addEventListener('click', () => {
+      nudgeVal = 0.0;
       document.getElementById('nudgeSlider').value = '0.00';
-      renderSimulator();
+      renderRace();
     });
   </script>
 </body>
