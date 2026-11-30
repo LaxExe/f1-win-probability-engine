@@ -10,6 +10,7 @@ from src.config import FEATURES_PATH, PROBABILITY_FLOOR, RACE_DRIVER_PATH
 from src.evaluate import walk_forward_evaluate
 from src.models import (
     ConditionalLogitWinModel,
+    EnsembleWinModel,
     GridBaselineModel,
     LightGBMWinModel,
     LogisticWinModel,
@@ -51,7 +52,7 @@ def test_baseline_walk_forward_probabilities_valid() -> None:
 
 @pytest.mark.parametrize(
     "model_cls",
-    [LogisticWinModel, ConditionalLogitWinModel, LightGBMWinModel],
+    [LogisticWinModel, ConditionalLogitWinModel, LightGBMWinModel, EnsembleWinModel],
 )
 def test_ml_models_produce_valid_race_probabilities(model_cls) -> None:
     if not FEATURES_PATH.exists():

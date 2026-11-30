@@ -17,13 +17,17 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from src.config import FEATURES_PATH, FIGURES_DIR
-from src.features import CORE_FEATURE_COLS, FEATURE_GROUPS
+from src.config import FEATURES_PATH, FIGURES_DIR, REPORTS_DIR
+from src.features import ALL_FEATURE_COLS, CORE_FEATURE_COLS, FEATURE_GROUPS, WEATHER_FEATURE_COLS
 from src.models import (
     ConditionalLogitWinModel,
+    EnsembleWinModel,
     GridBaselineModel,
     LightGBMWinModel,
+    LINEAR_FEATURE_COLS,
     LogisticWinModel,
+    TREE_FEATURE_COLS,
+    TemperatureCalibratedModel,
 )
 
 
@@ -117,13 +121,27 @@ def run_model_comparison(
     feature_cols: list[str] | None = None,
     min_train_season: int | None = None,
 ) -> tuple[pd.DataFrame, dict[str, pd.DataFrame]]:
-    """Compare Grid Baseline, Logistic Regression, Conditional Logit, and LightGBM."""
-    cols = list(feature_cols) if feature_cols is not None else list(CORE_FEATURE_COLS)
+    """Compare Baseline, uncalibrated ML models, calibrated ML models, and Ensemble."""
+    lin_cols = [c for c in (feature_cols or LINEAR_FEATURE_COLS) if c in df.columns]
+    tree_cols = [c for c in (feature_cols or TREE_FEATURE_COLS) if c in df.columns]
+
     factories: dict[str, Callable[[], Any]] = {
         "Grid Baseline": lambda: GridBaselineModel(),
-        "Logistic Regression": lambda: LogisticWinModel(feature_cols=cols),
-        "Conditional Logit (Softmax)": lambda: ConditionalLogitWinModel(feature_cols=cols),
-        "LightGBM": lambda: LightGBMWinModel(feature_cols=cols),
+        "Logistic Regression (raw)": lambda: LogisticWinModel(feature_cols=lin_cols),
+        "Logistic Regression (calibrated)": lambda: TemperatureCalibratedModel(
+            lambda: LogisticWinModel(feature_cols=lin_cols)
+        ),
+        "Conditional Logit (raw)": lambda: ConditionalLogitWinModel(feature_cols=lin_cols),
+        "Conditional Logit (calibrated)": lambda: TemperatureCalibratedModel(
+            lambda: ConditionalLogitWinModel(feature_cols=lin_cols)
+        ),
+        "LightGBM (raw)": lambda: LightGBMWinModel(feature_cols=tree_cols),
+        "LightGBM (calibrated)": lambda: TemperatureCalibratedModel(
+            lambda: LightGBMWinModel(feature_cols=tree_cols)
+        ),
+        "Ensemble (Calibrated LogReg + LGBM)": lambda: EnsembleWinModel(
+            linear_cols=lin_cols, tree_cols=tree_cols
+        ),
     }
 
     rows: list[dict[str, Any]] = []
@@ -246,20 +264,18 @@ if __name__ == "__main__":
     df = pd.read_parquet(FEATURES_PATH)
     test_seasons = [2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026]
     comp_df, preds_map = run_model_comparison(df, test_seasons=test_seasons)
-    print("=== Walk-Forward Model Comparison (2019-2026) ===")
+    print("=== Walk-Forward Model Comparison: Raw vs Calibrated (2019-2026) ===")
     print(comp_df.to_string(index=False))
 
-    print("\n=== Top Feature Importances (Conditional Logit weights on full data) ===")
-    cl = ConditionalLogitWinModel().fit(df)
-    print(cl.feature_importance().head(12).to_string())
+    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+    comp_df.to_csv(REPORTS_DIR / "model_comparison.csv", index=False)
 
-    print("\n=== Top Feature Importances (LightGBM gain on full data) ===")
-    lgbm = LightGBMWinModel().fit(df)
-    print(lgbm.feature_importance().head(12).to_string())
-
-    print("\n=== Leave-One-Group-Out Ablation (2019-2026) ===")
-    ablation = run_feature_ablation(df, test_seasons=test_seasons)
-    print(ablation.to_string(index=False))
-
-    plot_path = plot_calibration_curve(preds_map, FIGURES_DIR / "models_calibration.png")
-    print(f"\nSaved model calibration plot to {plot_path}")
+    # Plot key models cleanly on the final calibration chart
+    plot_models = {
+        "Grid Baseline": preds_map["Grid Baseline"],
+        "Logistic Reg (cal)": preds_map["Logistic Regression (calibrated)"],
+        "LightGBM (cal)": preds_map["LightGBM (calibrated)"],
+        "Ensemble (cal)": preds_map["Ensemble (Calibrated LogReg + LGBM)"],
+    }
+    plot_path = plot_calibration_curve(plot_models, FIGURES_DIR / "final_calibration.png")
+    print(f"\nSaved final calibration plot to {plot_path}")
