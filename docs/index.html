@@ -105,60 +105,40 @@
     /* Hero */
     .hero {
       display: grid;
-      grid-template-columns: 1.55fr 0.85fr;
+      grid-template-columns: 1.35fr 0.95fr;
       gap: 32px;
       align-items: center;
-      margin-bottom: 56px;
+      margin-bottom: 48px;
+    }
+
+    .hero-eyebrow {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 10px;
     }
 
     .hero-line {
       font-family: var(--font-head);
-      font-size: 29px;
+      font-size: 31px;
       font-weight: 700;
-      line-height: 1.28;
+      line-height: 1.2;
+      letter-spacing: -0.02em;
       color: var(--ink);
-    }
-
-    .type-blue {
-      color: var(--blue);
-      font-family: var(--font-mono);
-      font-size: 24px;
-      font-weight: 700;
-      display: inline-block;
-      min-height: 34px;
       margin-bottom: 14px;
     }
 
-    .cursor {
-      display: inline-block;
-      width: 2px;
-      height: 22px;
-      background: var(--blue);
-      vertical-align: -3px;
-      margin-left: 2px;
-      animation: blink 0.9s step-end infinite;
-    }
-
-    @keyframes blink { 50% { opacity: 0; } }
-
     .bio {
-      font-size: 14px;
+      font-size: 14.5px;
       line-height: 1.65;
       color: var(--body);
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
-
-    /* Soft Hand-Drawn Highlighter Spans (matching flutter_sketchy_text) */
-    .hl-coral { background: rgba(229, 115, 115, 0.38); padding: 1px 4px; border-radius: 3px; }
-    .hl-blue  { background: rgba(100, 181, 246, 0.38); padding: 1px 4px; border-radius: 3px; }
-    .hl-green { background: rgba(129, 199, 132, 0.40); padding: 1px 4px; border-radius: 3px; }
-    .hl-gold  { background: rgba(255, 213, 79, 0.55);  padding: 1px 4px; border-radius: 3px; }
-    .hl-box   { border: 1.5px solid rgba(141, 110, 99, 0.75); padding: 0 5px; border-radius: 4px; }
 
     .hero-actions {
       display: flex;
       flex-wrap: wrap;
-      gap: 12px;
+      gap: 10px;
       margin-top: 20px;
     }
 
@@ -183,65 +163,123 @@
       border-color: var(--ink);
     }
 
-    /* Hero Right Summary Box (matching right column proportion) */
+    .outline-btn.solid {
+      background: var(--slate-active);
+      border-color: var(--slate-active);
+      color: #ffffff;
+    }
+
+    .outline-btn.solid:hover {
+      opacity: 0.92;
+      background: var(--slate-active);
+    }
+
+    /* Hero Right Example Output Card */
     .hero-panel {
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 20px;
-      background: rgba(255, 255, 255, 0.35);
+      border-radius: 10px;
+      padding: 18px;
+      background: rgba(255, 255, 255, 0.42);
+    }
+
+    .hp-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 12px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border-soft);
     }
 
     .hp-title {
       font-family: var(--font-head);
-      font-size: 13px;
+      font-size: 14px;
       font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--nav-ink);
-      margin-bottom: 14px;
+      color: var(--ink);
     }
 
-    .hp-stat {
+    .hp-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .hp-row {
+      display: grid;
+      grid-template-columns: 28px 1fr 48px;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 0;
+      font-size: 13px;
+      border-bottom: 1px solid rgba(120, 120, 120, 0.14);
+    }
+
+    .hp-row:last-of-type { border-bottom: none; }
+    .hp-row.won { color: var(--green); font-weight: 600; }
+
+    .hp-foot {
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border-soft);
       display: flex;
       justify-content: space-between;
-      align-items: baseline;
-      padding: 8px 0;
-      border-bottom: 1px solid var(--border-soft);
-      font-size: 13px;
-    }
-
-    .hp-stat:last-of-type { border-bottom: none; }
-    .hp-stat span { color: var(--muted); }
-    .hp-stat strong { font-family: var(--font-mono); font-size: 14px; color: var(--ink); }
-
-    /* Elevated White Chips (matching Skills section) */
-    .skills-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 20px 32px;
-    }
-
-    .skill-group-title {
-      font-size: 12.5px;
-      font-weight: 500;
+      font-size: 11.5px;
       color: var(--muted);
-      margin-bottom: 10px;
     }
 
-    .chip-wrap {
+    /* Part 2: Plain-English 3-Step Overview */
+    .overview-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+
+    .ov-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+      background: rgba(255, 255, 255, 0.24);
+    }
+
+    .ov-step {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--slate-active);
+      margin-bottom: 6px;
+    }
+
+    .ov-title {
+      font-family: var(--font-head);
+      font-size: 15.5px;
+      font-weight: 700;
+      color: var(--ink);
+      margin-bottom: 6px;
+    }
+
+    .ov-desc {
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: var(--body);
+    }
+
+    .proof-strip {
+      margin-top: 16px;
+      padding: 12px 16px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.55);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+      color: var(--body);
     }
 
-    .chip {
-      background: #ffffff;
+    .proof-strip strong {
       color: var(--ink);
-      font-size: 12.5px;
-      font-weight: 500;
-      padding: 6px 12px;
-      border-radius: 5px;
-      box-shadow: 0 2px 5px rgba(0, 0, 0, 0.08);
+      font-family: var(--font-mono);
     }
 
     /* Filter Pills (matching Projects section: #708B99 active, #FFFFFF inactive) */
@@ -633,7 +671,7 @@
     }
 
     @media (max-width: 780px) {
-      .hero, .skills-grid, .pred-grid, .res-split { grid-template-columns: 1fr; }
+      .hero, .overview-grid, .pred-grid, .res-split { grid-template-columns: 1fr; }
       .cards-3 { grid-template-columns: 1fr 1fr; }
       .nav-links { gap: 12px; font-size: 13px; }
     }
@@ -659,85 +697,93 @@
   </header>
 
   <main>
-    <!-- Hero (matching Wahab Khan layout & sketchy highlights) -->
+    <!-- Part 1: Clear, Plain-English Hero + Real Output Example -->
     <section class="hero" id="about">
       <div>
-        <div class="hero-line">Saturday-evening</div>
-        <div class="hero-line">F1 Win-Probability Engine</div>
-        <div class="type-blue" id="typeTarget">{Walk-Forward ML}<span class="cursor"></span></div>
-
+        <div class="hero-eyebrow">Open-source Formula 1 race predictor · Python</div>
+        <h1 class="hero-line">Predict who wins Sunday’s F1 race, every Saturday night.</h1>
         <p class="bio">
-          An open-source <span class="hl-coral">Formula 1 probability engine</span> that predicts race-winner odds <span class="hl-blue">(summing to 100%)</span> right after Saturday qualifying — built with <span class="hl-green">Python, scikit-learn, LightGBM</span>, and zero temporal leakage.
+          Once qualifying ends, this tool takes the starting grid, recent driver and team form, weather forecasts, and paddock news — and gives every driver a win probability summing to 100%.
         </p>
         <p class="bio">
-          Trained on 274 races from <span class="hl-gold">Jolpica-F1, Open-Meteo, and OpenF1</span>, calibrated across 174 held-out walk-forward races, and paired with a <span class="hl-box">capped ±0.10 RSS news layer</span> for live weekends.
+          Everything runs on free public F1 APIs with zero race-day leakage, tested honestly across 174 past races from 2019 to 2026.
         </p>
 
         <div class="hero-actions">
-          <a href="https://github.com/LaxExe/f1-win-probability-engine/releases/download/v1.0.0/f1_win_probability_engine-1.0.0-py3-none-any.whl" class="outline-btn">Download v1.0.0 (.whl)</a>
-          <a href="https://github.com/LaxExe/f1-win-probability-engine" target="_blank" rel="noopener" class="outline-btn">View Github</a>
-          <a href="#predict" class="outline-btn">Predict 2026 GP</a>
+          <a href="#predict" class="outline-btn solid">Try 2026 Predictor</a>
+          <a href="https://github.com/LaxExe/f1-win-probability-engine/releases/download/v1.0.0/f1_win_probability_engine-1.0.0-py3-none-any.whl" class="outline-btn">Download v1.0.0</a>
+          <a href="https://github.com/LaxExe/f1-win-probability-engine" target="_blank" rel="noopener" class="outline-btn">GitHub</a>
         </div>
       </div>
 
       <div class="hero-panel">
-        <div class="hp-title">Walk-Forward Summary</div>
-        <div class="hp-stat"><span>Held-out window</span><strong>2019–2026</strong></div>
-        <div class="hp-stat"><span>Evaluated races</span><strong>174 races</strong></div>
-        <div class="hp-stat"><span>Winner log loss</span><strong>1.1778</strong></div>
-        <div class="hp-stat"><span>vs. Grid baseline</span><strong style="color:var(--green)">-0.3608</strong></div>
-        <div class="hp-stat"><span>Top-3 accuracy</span><strong>94.3%</strong></div>
-        <div class="hp-stat"><span>Seasons beating base</span><strong>8 / 8</strong></div>
-        <div class="hp-stat"><span>Calibration ECE</span><strong>0.0097</strong></div>
+        <div class="hp-head">
+          <span class="hp-title">2026 Qatar GP</span>
+          <span class="hp-tag">Predicted Sat · Nov 28</span>
+        </div>
+        <div class="hp-row won">
+          <span style="font-family:var(--font-mono); font-size:11.5px;">P2</span>
+          <span>Andrea Kimi Antonelli <span style="font-size:11px;">(Won)</span></span>
+          <span style="font-family:var(--font-mono); text-align:right;">42.8%</span>
+        </div>
+        <div class="hp-row">
+          <span style="font-family:var(--font-mono); font-size:11.5px; color:var(--muted);">P1</span>
+          <span>George Russell</span>
+          <span style="font-family:var(--font-mono); text-align:right;">35.2%</span>
+        </div>
+        <div class="hp-row">
+          <span style="font-family:var(--font-mono); font-size:11.5px; color:var(--muted);">P6</span>
+          <span>Max Verstappen</span>
+          <span style="font-family:var(--font-mono); text-align:right;">10.3%</span>
+        </div>
+        <div class="hp-row">
+          <span style="font-family:var(--font-mono); font-size:11.5px; color:var(--muted);">P3</span>
+          <span>Lando Norris</span>
+          <span style="font-family:var(--font-mono); text-align:right;">7.5%</span>
+        </div>
+        <div class="hp-row" style="color:var(--muted);">
+          <span style="font-family:var(--font-mono); font-size:11.5px;">—</span>
+          <span>Rest of 22-car grid</span>
+          <span style="font-family:var(--font-mono); text-align:right;">4.2%</span>
+        </div>
+        <div class="hp-foot">
+          <span>Example out-of-sample output</span>
+          <strong style="color:var(--ink); font-family:var(--font-mono);">Sum: 100.0%</strong>
+        </div>
       </div>
     </section>
 
-    <!-- Stack & Feature Groups (matching Skills elevated white chips) -->
+    <!-- Part 2: Simple, Scannable Overview (What it is in 3 steps) -->
     <section>
-      <h2>Stack &amp; Feature Groups</h2>
-      <div class="skills-grid">
-        <div>
-          <div class="skill-group-title">Data &amp; Core Pipeline</div>
-          <div class="chip-wrap">
-            <span class="chip">Python 3.11+</span>
-            <span class="chip">Jolpica-F1 API</span>
-            <span class="chip">Open-Meteo</span>
-            <span class="chip">OpenF1</span>
-            <span class="chip">feedparser RSS</span>
-            <span class="chip">Parquet Cache</span>
-          </div>
+      <h2>What it does, simply</h2>
+      <div class="overview-grid">
+        <div class="ov-card">
+          <div class="ov-step">01 · INPUTS</div>
+          <div class="ov-title">Only Saturday-night data</div>
+          <p class="ov-desc">
+            Uses the starting grid, qualifying gap to pole, driver &amp; team Elo ratings, recent 5-race form, weekend weather forecast, and recent F1 RSS headlines. Nothing from race day.
+          </p>
         </div>
-        <div>
-          <div class="skill-group-title">Modeling &amp; Calibration</div>
-          <div class="chip-wrap">
-            <span class="chip">Logistic Regression</span>
-            <span class="chip">Conditional Logit</span>
-            <span class="chip">LightGBM</span>
-            <span class="chip">Temperature Scaling</span>
-            <span class="chip">Pairwise Elo</span>
-          </div>
+        <div class="ov-card">
+          <div class="ov-step">02 · MODEL</div>
+          <div class="ov-title">Trained strictly on the past</div>
+          <p class="ov-desc">
+            Blends Logistic Regression and regularized LightGBM trained only on earlier seasons — calibrated so a 30% prediction actually wins roughly 30% of the time.
+          </p>
         </div>
-        <div>
-          <div class="skill-group-title">Pre-Race Features (46)</div>
-          <div class="chip-wrap">
-            <span class="chip">Grid &amp; Gap to Pole</span>
-            <span class="chip">Teammate Delta</span>
-            <span class="chip">3/5-Race Form</span>
-            <span class="chip">Mechanical DNF Rate</span>
-            <span class="chip">Wet-Weather Skill</span>
-            <span class="chip">FP2/FP3 Pace</span>
-          </div>
+        <div class="ov-card">
+          <div class="ov-step">03 · OUTPUT</div>
+          <div class="ov-title">Calibrated 100% field odds</div>
+          <p class="ov-desc">
+            Every driver on the grid gets a win percentage summing to 100%. Live news signals are kept outside the model and capped at ±10% so rumours never override pace.
+          </p>
         </div>
-        <div>
-          <div class="skill-group-title">Verification &amp; Guardrails</div>
-          <div class="chip-wrap">
-            <span class="chip">Walk-Forward CV</span>
-            <span class="chip">Leakage Mutation Tests</span>
-            <span class="chip">±0.10 News Cap</span>
-            <span class="chip">20 pytest Checks</span>
-            <span class="chip">GitHub Actions CI</span>
-          </div>
-        </div>
+      </div>
+
+      <div class="proof-strip">
+        <span>Tested on <strong>174 races</strong> (2019–2026)</span>
+        <span>Beats pole-sitter baseline in <strong>8 / 8 seasons</strong></span>
+        <span>Actual winner in Top 3 picks <strong>94.3%</strong> of the time</span>
       </div>
     </section>
 
@@ -921,26 +967,6 @@
   </main>
 
   <script>
-    // Typewriter animation in Hero (matching Wahab Khan's {Mobile Developer} animation)
-    const phrases = ['{Walk-Forward ML}', '{Pairwise Elo}', '{Zero Leakage}', '{Live 2026 Odds}'];
-    let pIdx = 0, cIdx = 0, deleting = false;
-    const typeEl = document.getElementById('typeTarget');
-
-    function tickType() {
-      const word = phrases[pIdx];
-      if (!deleting) {
-        cIdx++;
-        typeEl.innerHTML = word.slice(0, cIdx) + '<span class="cursor"></span>';
-        if (cIdx === word.length) { deleting = true; setTimeout(tickType, 1800); return; }
-      } else {
-        cIdx--;
-        typeEl.innerHTML = word.slice(0, cIdx) + '<span class="cursor"></span>';
-        if (cIdx === 0) { deleting = false; pIdx = (pIdx + 1) % phrases.length; }
-      }
-      setTimeout(tickType, deleting ? 45 : 85);
-    }
-    setTimeout(tickType, 1200);
-
     // Copy pip command
     document.getElementById('copyBtn').addEventListener('click', () => {
       navigator.clipboard.writeText(document.getElementById('pipCmd').textContent).then(() => {
