@@ -28,6 +28,7 @@
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
 
     body {
       font-family: var(--font-body);
@@ -35,7 +36,7 @@
       line-height: 1.55;
       color: var(--body);
       min-height: 100vh;
-      background: linear-gradient(180deg, #f5f5f5 0%, #e3e3e3 52%, #c8c8c8 100%);
+      background: linear-gradient(180deg, #f5f5f5 0%, #e3e3e3 52%, #c8c8c8 100%) fixed;
       -webkit-font-smoothing: antialiased;
       font-variant-numeric: tabular-nums;
     }
@@ -700,12 +701,12 @@
     <section class="hero" id="about">
       <div>
         <div class="hero-eyebrow">Open-source Formula 1 race predictor · Python</div>
-        <h1 class="hero-line">Predict who wins Sunday’s F1 race, every Saturday night.</h1>
+        <h1 class="hero-line">F1 win odds, after qualifying.</h1>
         <p class="bio">
-          Once qualifying ends, this tool takes the starting grid, recent driver and team form, weather forecasts, and paddock news — and gives every driver a win probability summing to 100%.
+          After Saturday qualifying, it gives every driver on the grid a win percentage (summing to 100%) using starting position, recent form, weather, and news.
         </p>
         <p class="bio">
-          Everything runs on free public F1 APIs with zero race-day leakage, tested honestly across 174 past races from 2019 to 2026.
+          Built on free public F1 data and tested on 174 past races (2019–2026) with no race-day data leaked.
         </p>
 
         <div class="hero-actions">
